@@ -7,6 +7,7 @@ export interface RawControllerState {
   level: number | null
   charge: number | null
   batteryKnown: boolean
+  bodyColor: string | null
 }
 
 export function toChargeState(value: number | null): ChargeState {
@@ -40,6 +41,7 @@ export function buildControllerSnapshot(raw: RawControllerState): ControllerSnap
       charge: known ? toChargeState(raw.charge) : 'unknown',
       known
     },
+    bodyColor: raw.connected ? raw.bodyColor : null,
     updatedAt: Date.now()
   }
 }
@@ -50,6 +52,7 @@ export function snapshotKey(snapshot: ControllerSnapshot): string {
     transport: snapshot.transport,
     level: snapshot.battery.level,
     charge: snapshot.battery.charge,
-    known: snapshot.battery.known
+    known: snapshot.battery.known,
+    bodyColor: snapshot.bodyColor
   })
 }

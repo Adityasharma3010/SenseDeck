@@ -9,6 +9,7 @@ import { buildControllerSnapshot, snapshotKey } from './snapshot'
 
 const TICK_MS = 16
 const HEARTBEAT_MS = 1000
+const COLOR_POLL_MS = 1000
 
 export class ControllerService {
   private window: BrowserWindow | null = null
@@ -20,6 +21,8 @@ export class ControllerService {
   private level: number | null = null
   private charge: number | null = null
   private batteryKnown = false
+  private bodyColor: string | null = null
+  private lastColorRead = 0
 
   private current: ControllerSnapshot = {
     ...INITIAL_CONTROLLER_SNAPSHOT,
@@ -68,7 +71,9 @@ export class ControllerService {
           this.level = null
           this.charge = null
           this.batteryKnown = false
+          this.bodyColor = null
         }
+        this.lastColorRead = 0
         console.log(
           `[controller] ${active ? 'connected' : 'disconnected'}` +
             (active ? ` via ${controller.wireless ? 'Bluetooth' : 'USB'}` : '')
@@ -104,7 +109,8 @@ export class ControllerService {
       wireless: this.wireless,
       level: this.level,
       charge: this.charge,
-      batteryKnown: this.batteryKnown
+      batteryKnown: this.batteryKnown,
+      bodyColor: this.bodyColor
     })
   }
 
@@ -120,6 +126,7 @@ export class ControllerService {
     // it differs. Once the first real level arrives, capture the current
     // status too so "On battery" is not left as unknown.
     if (!this.batteryKnown) this.syncBatteryFromController()
+    this.syncBodyColor()
 
     if (!this.window.isVisible() || this.window.isMinimized()) return
 
@@ -150,6 +157,32 @@ export class ControllerService {
       this.level = level
       this.charge = status
       this.batteryKnown = true
+      this.refresh()
+    }
+  }
+
+  /**
+   * Reads only the controller's body colour name. Factory info arrives late and
+   * may stay Unknown (it is firmware-gated, especially over Bluetooth), so this
+   * is polled at most once a second rather than subscribed.
+   */
+  private syncBodyColor(): void {
+    if (!this.controller || !this.connected) return
+
+    const now = Date.now()
+    if (now - this.lastColorRead < COLOR_POLL_MS) return
+    this.lastColorRead = now
+
+    let color: string | null = null
+    try {
+      const value = this.controller.color
+      color = typeof value === 'string' && value.length > 0 && value !== 'Unknown' ? value : null
+    } catch {
+      return
+    }
+
+    if (color !== this.bodyColor) {
+      this.bodyColor = color
       this.refresh()
     }
   }

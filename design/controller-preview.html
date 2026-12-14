@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Controller SVG lightbar states</title>
+<meta name="claude:search" content="Preview of the prepared DualSense controller SVG. Shows battery-driven lightbar colours with simulated charging, high, medium and low states, and the body tint read from the connected controller." />
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #04060a;
+    --panel: rgba(12, 18, 28, 0.72);
+    --line: rgba(126, 190, 255, 0.16);
+    --line-soft: rgba(126, 190, 255, 0.07);
+    --text: #e8eef7;
+    --muted: #8794a8;
+    --accent: #2d7dff;
+    --good: #3ddc97;
+    --warn: #ffb020;
+    --danger: #ff5a5f;
+    --charge: #ff7a00;
+    --mono: "Cascadia Mono", Consolas, monospace;
+    --ui: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(1200px 700px at 28% 16%, rgba(45, 125, 255, 0.06), transparent 60%),
+      radial-gradient(900px 600px at 88% 92%, rgba(45, 125, 255, 0.035), transparent 65%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--ui);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .sheet { max-width: 1280px; margin: 0 auto; padding: 26px 26px 56px; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  .kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 2px 0 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .meta b { color: var(--text); font-weight: 500; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; background: rgba(12, 18, 28, 0.5); }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 1040px) { .layout { grid-template-columns: 1fr; } }
+  .stage-card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+  .stage-card { position: relative; overflow: hidden; padding: 16px 16px 12px; }
+  .stage-card::before {
+    content: ""; position: absolute; inset: 0;
+    background:
+      linear-gradient(var(--line-soft) 1px, transparent 1px) 0 0 / 100% 46px,
+      linear-gradient(90deg, var(--line-soft) 1px, transparent 1px) 0 0 / 46px 100%;
+    mask-image: radial-gradient(ellipse 80% 70% at 50% 55%, #000 30%, transparent 78%);
+    pointer-events: none;
+  }
+  .stage-head { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .stage-title { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+  .state-line { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .state-line b { color: var(--text); font-weight: 500; }
+  .state-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--accent); }
+  .stage { position: relative; display: grid; place-items: center; padding: 116px 24px 84px; }
+  .stage > svg { position: relative; z-index: 1; width: 100%; max-width: 700px; height: auto; }
+  .labels { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+  .labels.is-hidden { display: none; }
+  .lead { position: absolute; height: 1px; background: rgba(255, 176, 32, 0.45); transform-origin: 0 0; }
+  .label {
+    position: absolute; transform: translate(-50%, -50%);
+    font-family: var(--mono); font-size: 9.5px; line-height: 1;
+    padding: 3px 5px; border-radius: 4px; white-space: nowrap;
+    color: #ffe4ac; background: rgba(8, 13, 22, 0.82);
+    border: 1px solid rgba(255, 176, 32, 0.4);
+  }
+  .label.group { color: #b9d4ff; border-color: rgba(45, 125, 255, 0.4); }
+  .stage-foot { position: relative; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; border-top: 1px solid var(--line-soft); padding-top: 12px; margin-top: 8px; }
+  .toggle-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .toggle {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px;
+    border: 1px solid var(--line); border-radius: 8px; background: rgba(8, 13, 22, 0.8);
+    color: var(--text); font: 500 12px var(--ui); cursor: pointer;
+  }
+  .toggle:hover { border-color: rgba(126, 190, 255, 0.34); }
+  .toggle[aria-pressed="true"] { border-color: rgba(45, 125, 255, 0.6); background: rgba(45, 125, 255, 0.13); }
+  .toggle .dot { width: 8px; height: 8px; border-radius: 50%; background: #3a4557; }
+  .toggle[aria-pressed="true"] .dot { background: var(--accent); box-shadow: 0 0 8px rgba(45, 125, 255, 0.8); }
+  .panel { padding: 15px 16px 17px; }
+  .panel + .panel { margin-top: 12px; }
+  .panel h2 { margin: 0 0 10px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .pad { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pad button {
+    display: flex; align-items: center; gap: 9px; padding: 9px 11px;
+    border: 1px solid var(--line); border-radius: 9px; background: rgba(8, 13, 22, 0.8);
+    color: var(--text); font: 500 12.5px var(--ui); cursor: pointer; text-align: left;
+  }
+  .pad button:hover { border-color: rgba(126, 190, 255, 0.34); }
+  .pad button[aria-pressed="true"] { border-color: rgba(45, 125, 255, 0.62); background: rgba(45, 125, 255, 0.12); }
+  .pad i { width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; }
+  .pad small { display: block; color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .note { margin: 9px 0 0; color: var(--muted); font-size: 12px; }
+  .warn-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+  .warn-list li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line-soft); }
+  .warn-list li:first-child { border-top: 0; padding-top: 0; }
+  .warn-list .icon { font-family: var(--mono); font-weight: 700; line-height: 1.35; }
+  .warn-list .icon.ok { color: var(--good); }
+  .warn-list .icon.note { color: var(--warn); }
+  .warn-list .icon.bad { color: var(--danger); }
+  .warn-list b { display: block; font-weight: 600; }
+  .warn-list p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+  code { font-family: var(--mono); font-size: 11.5px; color: #b9d4ff; background: rgba(45, 125, 255, 0.1); padding: 1px 5px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+  td.kind { font-family: var(--mono); font-size: 10.5px; color: var(--muted); width: 48px; }
+  td.note { color: var(--muted); font-size: 11.5px; }
+  .body-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px 5px 8px; border: 1px solid var(--line); border-radius: 8px; font: 500 12px var(--ui); }
+  .body-chip i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.22); }
+  .foot { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 10px 20px; justify-content: space-between; color: var(--muted); font-size: 12px; }
+
+  /* lightbar pulse: charging only. The glow lives on the two lines themselves. */
+  @keyframes barPulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
+  .ds-controller { color: var(--ds-stroke, #e8eef7); }
+  .ds-controller.is-charging .ds-lightbar { animation: barPulse 1.9s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    .ds-controller.is-charging .ds-lightbar { animation: none; opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <div>
+      <div class="kicker">SenseDeck · design asset</div>
+      <h1>controller.svg <span>— battery-driven lightbar</span></h1>
+    </div>
+    <div class="meta">
+      <span class="chip">viewBox <b>0 0 1117 892</b></span>
+      <span class="chip">size <b>12.1 KB</b></span>
+      <span class="chip"><b>43</b> ids</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div>
+      <section class="stage-card" aria-label="SVG preview">
+        <div class="stage-head">
+          <span class="stage-title">Prepared SVG · lightbar by battery state</span>
+          <span class="state-line" id="state-line"><span class="state-dot"></span><b>Charging</b> · pulsing #ff7a00</span>
+        </div>
+        <div class="stage" id="stage">
+          <svg xmlns="http://www.w3.org/2000/svg" class="ds-controller" viewBox="0 0 1117 892" role="img" aria-label="PlayStation DualSense Controller">
+  <style>
+    /* Prepared copy of my-controller.svg for the app.
+       --ds-stroke   outline + solid glyph ink (light on the dark UI)
+       --body-fill   closed body shapes; set from the controller's body colour
+       --lightbar    lightbar strokes; driven by battery state in the UI
+       --ds-active   L2/R2 active fills (Phase 2) */
+    .ds-controller { color: var(--ds-stroke, #e8eef7); }
+    .ds-stroke-normal {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .ds-stroke-icon {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 3.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .ds-lightbar {
+      fill: none;
+      stroke: var(--lightbar, #2d7dff);
+      stroke-width: 2.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      filter: drop-shadow(0 0 4px var(--lightbar, #2d7dff));
+    }
+    .ds-filled-icon,
+    .ds-ps-icon {
+      fill: currentColor;
+    }
+    .ds-active {
+      fill: var(--ds-active, #2d7dff);
+    }
+    .ds-body {
+      fill: var(--body-fill, none);
+      stroke: var(--body-ink, currentColor);
+    }
+  </style>
+
+  
+  <g id="triggers-active">
+    <path id="r2-active" d="M866.471,116.785l114.214,0c12.312,0 -1.248,-110.916 -78.919,-110.916c-37.32,-0 -51.81,110.916 -35.295,110.916Z" class="ds-active" opacity="0" />
+    <path id="l2-active" d="M252.212,116.785l-114.214,0c-12.312,0 1.248,-110.916 78.919,-110.916c37.32,-0 51.81,110.916 35.295,110.916Z" class="ds-active" opacity="0" />
+  </g>
+
+  
+  <g id="triggers">
+    <path id="r2" d="M866.471,116.785l114.214,0c12.312,0 -1.248,-110.916 -78.919,-110.916c-37.32,-0 -51.81,110.916 -35.295,110.916Z" class="ds-stroke-normal ds-body" />
+    <path id="l2" d="M252.212,116.785l-114.214,0c-12.312,0 1.248,-110.916 78.919,-110.916c37.32,-0 51.81,110.916 35.295,110.916Z" class="ds-stroke-normal ds-body" />
+    <path id="r1" d="M995.675,180.421c-0.736,-29.244 -151.654,-71.59 -148.099,-18.465c9.518,-3.397 21.562,-4.367 36.227,-2.82c39.392,4.154 77.223,11.417 111.872,21.285Z" class="ds-stroke-normal ds-body" />
+    <path id="l1" d="M122.514,180.513c0.736,-29.244 151.654,-71.59 148.099,-18.465c-9.518,-3.397 -21.562,-4.367 -36.227,-2.82c-39.392,4.154 -77.223,11.417 -111.872,21.285Z" class="ds-stroke-normal ds-body" />
+  </g>
+
+  
+  <g id="body">
+    <path id="border1" d="M100.97,881.749c8.551,1.607 62.356,4.094 68.38,-3.153c33.93,-40.827 69.521,-154.237 85.416,-196.14c9.791,-25.813 35.4,-37.881 67.491,-40.687c30.597,13.569 45.149,13.982 96.708,3.594l280.228,-0c51.559,10.388 66.111,9.975 96.708,-3.594c32.091,2.806 57.701,14.874 67.492,40.687c15.894,41.903 51.486,155.313 85.416,196.14c6.023,7.247 59.828,4.76 68.38,3.153" class="ds-stroke-normal" />
+    <path id="border2" d="M282.527,168.559c13.841,1.794 27.682,-1.16 41.522,-6.511" class="ds-stroke-normal" />
+    <path id="border3" d="M835.33,168.559c-13.84,1.794 -27.681,-1.16 -41.522,-6.511" class="ds-stroke-normal" />
+    <path id="right-grip" d="M820.718,193.129c5.479,-25.983 25.744,-37.755 62.283,-33.901c40.742,4.297 79.814,11.918 115.424,22.309c11.905,3.474 23.486,8.273 28.39,18.67c91.01,192.963 106.846,408.796 55.912,643.084c-2.947,13.555 -9.046,24.221 -21.05,32.104c-5.842,3.836 -12.586,7.06 -21.885,9.445c-21.563,5.529 -31.041,-9.866 -33.637,-23.758c-33.415,-178.821 -88.678,-342.348 -191.662,-450.233c-9.318,-9.761 -18.181,-31.681 -20.635,-51.733c-0.97,-7.926 -0.451,-15.333 0.462,-22.036c6.052,-44.414 16.477,-96.901 26.398,-143.951Z" class="ds-stroke-normal ds-body" />
+    <path id="left-grip" d="M296.668,193.129c-5.479,-25.983 -25.743,-37.755 -62.282,-33.901c-40.742,4.297 -79.814,11.918 -115.424,22.309c-11.905,3.474 -23.487,8.273 -28.39,18.67c-91.01,192.963 -106.846,408.796 -55.913,643.084c2.947,13.555 9.046,24.221 21.05,32.104c5.843,3.836 12.587,7.06 21.886,9.445c21.562,5.529 31.041,-9.866 33.636,-23.758c33.416,-178.821 88.679,-342.348 191.663,-450.233c9.318,-9.761 18.181,-31.681 20.635,-51.733c0.969,-7.926 0.451,-15.333 -0.463,-22.036c-6.051,-44.414 -16.477,-96.901 -26.398,-143.951Z" class="ds-stroke-normal ds-body" />
+    <path id="touchpad" d="M559.079,143.015c0,0 158.534,-0.805 226.555,15.497c12.437,2.981 21.237,14.507 19.467,24.644c-8.942,51.221 -20.354,109.033 -30.53,160.023c-8.029,40.224 -40.893,53.816 -68.431,53.692c-27.538,-0.124 -147.061,-0.559 -147.061,-0.559c0,0 -119.522,0.435 -147.06,0.559c-27.538,0.124 -60.403,-13.468 -68.431,-53.692c-10.177,-50.99 -21.589,-108.802 -30.531,-160.023c-1.77,-10.137 7.031,-21.663 19.467,-24.644c68.021,-16.302 226.555,-15.497 226.555,-15.497Z" class="ds-stroke-normal ds-body" />
+    <path id="mute" d="M590.061,591.266c-0,-3.699 -2.999,-6.698 -6.698,-6.698c-11.914,0 -36.653,0 -48.567,0c-3.7,0 -6.698,2.999 -6.698,6.698c-0,0.001 -0,0.001 -0,0.002c-0,3.699 2.998,6.698 6.698,6.698c11.914,-0 36.653,-0 48.567,-0c3.699,-0 6.698,-2.999 6.698,-6.698c-0,-0.001 -0,-0.001 -0,-0.002Z" class="ds-stroke-normal ds-body" />
+    <path id="ps" d="M525.1,538.049c-6.333,-1.817 -7.382,-5.56 -4.509,-7.734c2.071,-1.361 4.45,-2.545 6.969,-3.436l0.232,-0.072l18.72,-6.713l-0,7.71l-13.419,4.906c-2.351,0.905 -2.751,2.108 -0.798,2.754c0.974,0.248 2.089,0.392 3.239,0.392c1.641,-0 3.212,-0.291 4.666,-0.822l-0.094,0.029l6.462,-2.353l-0,6.915c-0.4,0.099 -0.854,0.147 -1.299,0.243c-2.068,0.363 -4.448,0.571 -6.875,0.571c-4.744,0 -9.3,-0.795 -13.547,-2.257l0.293,0.088l-0.04,-0.221Zm39.449,0.789l20.99,-7.584c2.383,-0.859 2.753,-2.084 0.819,-2.727c-0.968,-0.237 -2.078,-0.373 -3.222,-0.373c-1.66,-0 -3.255,0.288 -4.733,0.813l0.099,-0.029l-14.02,5l0,-7.958l0.801,-0.283c2.801,-0.931 6.093,-1.654 9.489,-2.03l0.221,-0.022c1.249,-0.133 2.695,-0.208 4.16,-0.208c5.007,0 9.809,0.883 14.254,2.505l-0.288,-0.093c6.16,2.003 6.8,4.906 5.252,6.907c-1.491,1.486 -3.294,2.662 -5.303,3.42l-0.104,0.035l-28.484,10.359l-0,-7.654l0.069,-0.078Zm-15.521,-54.146l-0,58.498l13.051,4.204l-0,-49.061c-0,-2.3 1.013,-3.836 2.646,-3.303c2.121,0.601 2.534,2.713 2.534,5.018l0,19.587c8.137,3.978 14.543,-0.008 14.543,-10.508c-0,-10.791 -3.754,-15.585 -14.796,-19.427c-4.762,-1.729 -10.778,-3.452 -16.933,-4.815l-1.037,-0.193l-0.008,0Z" class="ds-ps-icon" />
+  </g>
+
+  
+  <g id="speaker">
+    <circle cx="521.079" cy="435" r="3.2" class="ds-filled-icon" />
+    <circle cx="540.079" cy="435" r="3.2" class="ds-filled-icon" />
+    <circle cx="559.079" cy="435" r="3.2" class="ds-filled-icon" />
+    <circle cx="578.079" cy="435" r="3.2" class="ds-filled-icon" />
+    <circle cx="597.079" cy="435" r="3.2" class="ds-filled-icon" />
+    <circle cx="530.579" cy="448" r="3.2" class="ds-filled-icon" />
+    <circle cx="549.579" cy="448" r="3.2" class="ds-filled-icon" />
+    <circle cx="568.579" cy="448" r="3.2" class="ds-filled-icon" />
+    <circle cx="587.579" cy="448" r="3.2" class="ds-filled-icon" />
+  </g>
+
+  
+  <g id="lightbar">
+    <path id="lightbar-left" d="M311.5,171.5C305.5,175.0 302.5,180.0 303.4,185.5C312.3,236.7 323.7,294.5 333.9,345.5C339.8,374.5 360.5,389.0 383.5,394.5C385.5,395.0 386.5,392.2 384.5,391.3C363.5,386.0 345.2,372.2 339.6,344.2C329.4,293.2 318.0,235.4 309.1,184.2C308.4,179.8 310.0,175.2 311.5,171.5Z" class="ds-lightbar" />
+    <path id="lightbar-right" d="M806.658,171.5C812.658,175.0 815.658,180.0 814.758,185.5C805.858,236.7 794.458,294.5 784.258,345.5C778.358,374.5 757.658,389.0 734.658,394.5C732.658,395.0 731.658,392.2 733.658,391.3C754.658,386.0 772.958,372.2 778.558,344.2C788.758,293.2 800.158,235.4 809.058,184.2C809.758,179.8 808.158,175.2 806.658,171.5Z" class="ds-lightbar" />
+  </g>
+
+  
+  <g id="menu-buttons">
+    <path id="options" d="M839.082,206.321l-6.369,31.916c-0,-0 -2.557,11.875 11.724,14.725c14.281,2.849 16.478,-9.098 16.478,-9.098l6.4,-32.075c0,-0 2.559,-11.876 -11.74,-14.645c-14.298,-2.77 -16.493,9.177 -16.493,9.177Z" class="ds-stroke-normal ds-body" />
+    <path id="create" d="M281.064,206.321l6.369,31.916c-0,-0 2.557,11.875 -11.724,14.725c-14.281,2.849 -16.478,-9.098 -16.478,-9.098l-6.4,-32.075c-0,-0 -2.559,-11.876 11.739,-14.645c14.299,-2.77 16.494,9.177 16.494,9.177Z" class="ds-stroke-normal ds-body" />
+    <g id="create-icon">
+      <path d="M262.694,188.058l-4.528,-7.079l4.528,7.079Z" class="ds-stroke-normal" />
+      <path d="M269.717,185.341l-0,-8.725l-0,8.725Z" class="ds-stroke-normal" />
+      <path d="M275.535,188.058l5.186,-7.079" class="ds-stroke-normal" />
+    </g>
+    <g id="options-icon">
+      <path d="M856.893,174.616l-13.987,0l13.987,0Z" class="ds-stroke-normal" />
+      <path d="M856.893,180.337l-13.987,0l13.987,0Z" class="ds-stroke-normal" />
+      <path d="M856.893,186.058l-13.987,-0" class="ds-stroke-normal" />
+    </g>
+  </g>
+
+  
+  <g id="dpad">
+    <g id="dpad-up">
+      <path d="M213.487,271.996c0,-11.214 -9.091,-20.305 -20.305,-20.305l-28.888,-0c-11.215,-0 -20.306,9.091 -20.306,20.305l0,24.336c0,6.286 2.397,12.335 6.703,16.915c6.856,7.293 17.331,18.436 23.351,24.838c1.218,1.296 2.917,2.031 4.696,2.031c1.778,-0 3.478,-0.735 4.696,-2.031c6.019,-6.402 16.494,-17.545 23.35,-24.838c4.306,-4.58 6.703,-10.629 6.703,-16.915c0,-6.766 0,-16.013 0,-24.336Z" class="ds-stroke-normal ds-body" />
+      <path d="M168.337,270.016l18.658,0l-9.081,-9.08l-9.577,9.08Z" class="ds-filled-icon" />
+    </g>
+    <g id="dpad-down">
+      <path d="M213.487,443.093c0,11.215 -9.091,20.306 -20.305,20.306l-28.888,-0c-11.215,-0 -20.306,-9.091 -20.306,-20.306l0,-24.125c0,-6.412 2.494,-12.572 6.953,-17.178c6.884,-7.11 17.23,-17.796 23.166,-23.927c1.214,-1.254 2.885,-1.962 4.631,-1.962c1.745,0 3.416,0.708 4.63,1.962c5.936,6.131 16.282,16.817 23.166,23.927c4.46,4.606 6.953,10.766 6.953,17.178c0,6.746 0,15.888 0,24.125Z" class="ds-stroke-normal ds-body" />
+      <path d="M168.337,445.073l18.658,0l-9.081,9.08l-9.577,-9.08Z" class="ds-filled-icon" />
+    </g>
+    <g id="dpad-right">
+      <path d="M263.75,322.259c11.215,0 20.306,9.091 20.306,20.306l-0,28.888c-0,11.214 -9.091,20.305 -20.306,20.305l-24.349,0c-6.278,0 -12.32,-2.391 -16.899,-6.687c-7.081,-6.644 -17.749,-16.654 -23.907,-22.433c-1.274,-1.195 -2.008,-2.855 -2.035,-4.601c-0.027,-1.746 0.656,-3.428 1.892,-4.661c6.106,-6.094 16.81,-16.778 23.946,-23.901c4.63,-4.621 10.905,-7.216 17.446,-7.216c6.724,0 15.758,0 23.906,0Z" class="ds-stroke-normal ds-body" />
+      <path d="M265.73,367.409l0,-18.657l9.081,9.08l-9.081,9.577Z" class="ds-filled-icon" />
+    </g>
+    <g id="dpad-left">
+      <path d="M93.725,322.259c-11.214,0 -20.306,9.091 -20.306,20.306l0,28.888c0,11.214 9.092,20.305 20.306,20.305l24.349,0c6.278,0 12.321,-2.391 16.899,-6.687c7.081,-6.644 17.749,-16.654 23.908,-22.433c1.273,-1.195 2.007,-2.855 2.034,-4.601c0.027,-1.746 -0.656,-3.428 -1.891,-4.661c-6.106,-6.094 -16.81,-16.778 -23.947,-23.901c-4.63,-4.621 -10.904,-7.216 -17.446,-7.216c-6.724,0 -15.757,0 -23.906,0Z" class="ds-stroke-normal ds-body" />
+      <path d="M91.745,367.409l0,-18.657l-9.08,9.08l9.08,9.577Z" class="ds-filled-icon" />
+    </g>
+  </g>
+
+  
+  <g id="face-buttons">
+    <circle id="cross" cx="934.079" cy="428.08" r="34.957" class="ds-stroke-normal ds-body" />
+    <path d="M917.682,411.683l32.795,32.795m-0,-32.795l-32.795,32.795" class="ds-stroke-icon" />
+
+    <circle id="square" cx="864.079" cy="358.08" r="34.957" class="ds-stroke-normal ds-body" />
+    <rect x="847.313" y="341.648" width="32.865" height="32.865" class="ds-stroke-icon" />
+
+    <circle id="circle" cx="1004.08" cy="358.08" r="34.957" class="ds-stroke-normal ds-body" />
+    <circle cx="1004.08" cy="358.08" r="19.1" class="ds-stroke-icon" />
+
+    <circle id="triangle" cx="934.079" cy="288.08" r="34.957" class="ds-stroke-normal ds-body" />
+    <path d="M934.079,268.403l20.206,33.355l-40.411,0l20.205,-33.355Z" class="ds-stroke-icon" />
+  </g>
+
+  
+  <g id="thumbsticks">
+    <g id="right-stick">
+      <circle id="r3-border" cx="763.456" cy="528.548" r="87.347" class="ds-stroke-normal ds-body" />
+      <circle id="r3" cx="763.456" cy="528.548" r="57.193" class="ds-stroke-normal ds-body" />
+    </g>
+    <g id="left-stick">
+      <circle id="l3-border" cx="351.764" cy="528.548" r="87.347" class="ds-stroke-normal ds-body" />
+      <circle id="l3" cx="351.764" cy="528.548" r="57.193" class="ds-stroke-normal ds-body" />
+    </g>
+  </g>
+</svg>
+          <div class="labels" id="labels"></div>
+        </div>
+        <div class="stage-foot">
+          <div class="toggle-row">
+            <button class="toggle" id="btn-labels" aria-pressed="true"><span class="dot"></span>Id labels</button>
+            <button class="toggle" id="btn-active" aria-pressed="false"><span class="dot"></span>L2 / R2 active</button>
+          </div>
+          <span style="font-family:var(--mono);font-size:10.5px;color:var(--muted)">display only · no output written to the controller</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Simulate battery</h2>
+        <div class="pad" id="sim">
+          <button data-state="charging" aria-pressed="true"><i style="background:#ff7a00"></i><span>Charging<small>pulsing · takes priority</small></span></button>
+          <button data-state="high" aria-pressed="false"><i style="background:#2d7dff"></i><span>High<small>above 50%</small></span></button>
+          <button data-state="medium" aria-pressed="false"><i style="background:#ffb020"></i><span>Medium<small>21–50%</small></span></button>
+          <button data-state="low" aria-pressed="false"><i style="background:#ff5a5f"></i><span>Low<small>20% or below</small></span></button>
+        </div>
+        <p class="note">Charging overrides the level colour. The same rule will drive the app's lightbar in Phase 2; the real lightbar is not written to.</p>
+      </section>
+    </div>
+
+    <div>
+      <section class="panel">
+        <h2>Body colour · read from controller</h2>
+        <p style="margin:0 0 10px"><span class="body-chip"><i style="background:#dbe3ed"></i>White</span></p>
+        <p class="note">Read with <code>scripts/read-color.cjs</code> via <code>controller.color</code> (USB, live). The serial number was never read or logged. Fill is applied only to closed shapes.</p>
+      </section>
+
+      <section class="panel">
+        <h2>What takes the body fill</h2>
+        <table>
+          <thead><tr><th>Can be filled</th><th>Reason</th></tr></thead>
+          <tbody>
+            <tr><td><code>r2</code></td><td class="note">closed path / circle</td></tr><tr><td><code>l2</code></td><td class="note">closed path / circle</td></tr><tr><td><code>r1</code></td><td class="note">closed path / circle</td></tr><tr><td><code>l1</code></td><td class="note">closed path / circle</td></tr><tr><td><code>right-grip</code></td><td class="note">closed path / circle</td></tr><tr><td><code>left-grip</code></td><td class="note">closed path / circle</td></tr><tr><td><code>touchpad</code></td><td class="note">closed path / circle</td></tr><tr><td><code>mute</code></td><td class="note">closed path / circle</td></tr><tr><td><code>options</code></td><td class="note">closed path / circle</td></tr><tr><td><code>create</code></td><td class="note">closed path / circle</td></tr><tr><td><code>cross</code></td><td class="note">closed path / circle</td></tr><tr><td><code>square</code></td><td class="note">closed path / circle</td></tr><tr><td><code>circle</code></td><td class="note">closed path / circle</td></tr><tr><td><code>triangle</code></td><td class="note">closed path / circle</td></tr><tr><td><code>r3-border</code></td><td class="note">closed path / circle</td></tr><tr><td><code>r3</code></td><td class="note">closed path / circle</td></tr><tr><td><code>l3-border</code></td><td class="note">closed path / circle</td></tr><tr><td><code>l3</code></td><td class="note">closed path / circle</td></tr><tr><td><code>d-pad arrows (4)</code></td><td class="note">closed path / circle</td></tr>
+          </tbody>
+        </table>
+        <p class="note" style="margin-top:10px"><b style="color:var(--warn)">Cannot be filled:</b> <code>border1</code>, <code>border2</code>, <code>border3</code>, <code>speaker holes (9, already filled as glyphs)</code> — open strokes with no closing segment, so a fill would leak across the silhouette. The body stays outline-only; no artwork was redrawn.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Id registry · 43 ids</h2>
+        <table>
+          <thead><tr><th>Id</th><th>Kind</th><th>Part</th></tr></thead>
+          <tbody><tr><td><code>triggers-active</code></td><td class="kind">group</td><td class="note">L2/R2 active overlay</td></tr><tr><td><code>r2-active</code></td><td class="kind">path</td><td class="note">R2 active fill</td></tr><tr><td><code>l2-active</code></td><td class="kind">path</td><td class="note">L2 active fill</td></tr><tr><td><code>triggers</code></td><td class="kind">group</td><td class="note">triggers + bumpers</td></tr><tr><td><code>r2</code></td><td class="kind">path</td><td class="note">R2 trigger</td></tr><tr><td><code>l2</code></td><td class="kind">path</td><td class="note">L2 trigger</td></tr><tr><td><code>r1</code></td><td class="kind">path</td><td class="note">R1 bumper</td></tr><tr><td><code>l1</code></td><td class="kind">path</td><td class="note">L1 bumper</td></tr><tr><td><code>body</code></td><td class="kind">group</td><td class="note">body group</td></tr><tr><td><code>border1</code></td><td class="kind">path</td><td class="note">body edge (open)</td></tr><tr><td><code>border2</code></td><td class="kind">path</td><td class="note">left shoulder seam (open)</td></tr><tr><td><code>border3</code></td><td class="kind">path</td><td class="note">right shoulder seam (open)</td></tr><tr><td><code>right-grip</code></td><td class="kind">path</td><td class="note">right grip</td></tr><tr><td><code>left-grip</code></td><td class="kind">path</td><td class="note">left grip</td></tr><tr><td><code>touchpad</code></td><td class="kind">path</td><td class="note">touchpad</td></tr><tr><td><code>mute</code></td><td class="kind">path</td><td class="note">mute bar</td></tr><tr><td><code>ps</code></td><td class="kind">path</td><td class="note">PS logo</td></tr><tr><td><code>speaker</code></td><td class="kind">group</td><td class="note">speaker holes</td></tr><tr><td><code>lightbar</code></td><td class="kind">group</td><td class="note">lightbar</td></tr><tr><td><code>lightbar-left</code></td><td class="kind">path</td><td class="note">lightbar left</td></tr><tr><td><code>lightbar-right</code></td><td class="kind">path</td><td class="note">lightbar right</td></tr><tr><td><code>menu-buttons</code></td><td class="kind">group</td><td class="note">create / options</td></tr><tr><td><code>options</code></td><td class="kind">path</td><td class="note">Options</td></tr><tr><td><code>create</code></td><td class="kind">path</td><td class="note">Create</td></tr><tr><td><code>create-icon</code></td><td class="kind">group</td><td class="note">create glyph</td></tr><tr><td><code>options-icon</code></td><td class="kind">group</td><td class="note">options glyph</td></tr><tr><td><code>dpad</code></td><td class="kind">group</td><td class="note">d-pad</td></tr><tr><td><code>dpad-up</code></td><td class="kind">group</td><td class="note">d-pad up</td></tr><tr><td><code>dpad-down</code></td><td class="kind">group</td><td class="note">d-pad down</td></tr><tr><td><code>dpad-right</code></td><td class="kind">group</td><td class="note">d-pad right</td></tr><tr><td><code>dpad-left</code></td><td class="kind">group</td><td class="note">d-pad left</td></tr><tr><td><code>face-buttons</code></td><td class="kind">group</td><td class="note">face buttons</td></tr><tr><td><code>cross</code></td><td class="kind">circle</td><td class="note">Cross</td></tr><tr><td><code>square</code></td><td class="kind">circle</td><td class="note">Square</td></tr><tr><td><code>circle</code></td><td class="kind">circle</td><td class="note">Circle</td></tr><tr><td><code>triangle</code></td><td class="kind">circle</td><td class="note">Triangle</td></tr><tr><td><code>thumbsticks</code></td><td class="kind">group</td><td class="note">thumbsticks</td></tr><tr><td><code>left-stick</code></td><td class="kind">group</td><td class="note">left stick</td></tr><tr><td><code>l3-border</code></td><td class="kind">circle</td><td class="note">left stick well</td></tr><tr><td><code>l3</code></td><td class="kind">circle</td><td class="note">left stick cap</td></tr><tr><td><code>right-stick</code></td><td class="kind">group</td><td class="note">right stick</td></tr><tr><td><code>r3-border</code></td><td class="kind">circle</td><td class="note">right stick well</td></tr><tr><td><code>r3</code></td><td class="kind">circle</td><td class="note">right stick cap</td></tr></tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <h2>Notes</h2>
+        <ul class="warn-list">
+          <li><span class="icon ok">✓</span><div><b>Prepared from your new source</b><p><code>my-controller.svg</code> is untouched. Renames: <code>left-hat</code>/<code>right-hat</code> → <code>left-grip</code>/<code>right-grip</code>, <code>l3group</code>/<code>r3group</code> → <code>left-stick</code>/<code>right-stick</code>.</p></div></li>
+          <li><span class="icon ok">✓</span><div><b>New parts kept</b><p><code>lightbar</code> group with <code>lightbar-left</code>/<code>lightbar-right</code>, and <code>speaker</code> with its 9 holes.</p></div></li>
+          <li><span class="icon ok">✓</span><div><b>No radial glow</b><p>The background bloom is gone. The only glow is a <code>drop-shadow</code> on the two lightbar lines.</p></div></li>
+          <li><span class="icon note">!</span><div><b>Body colour is not the lightbar</b><p>These are separate tokens: <code>--body-fill</code> from <code>controller.color</code>; <code>--lightbar</code> from battery state.</p></div></li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>File: <code>design/controller.svg</code> · generated from <code>design/my-controller.svg</code> · not wired into the app</span>
+    <span>Battery simulation is preview-only</span>
+  </div>
+</div>
+<script>
+  (function () {
+    var REGISTRY = [["triggers-active","group","L2/R2 active overlay"],["r2-active","path","R2 active fill"],["l2-active","path","L2 active fill"],["triggers","group","triggers + bumpers"],["r2","path","R2 trigger"],["l2","path","L2 trigger"],["r1","path","R1 bumper"],["l1","path","L1 bumper"],["body","group","body group"],["border1","path","body edge (open)"],["border2","path","left shoulder seam (open)"],["border3","path","right shoulder seam (open)"],["right-grip","path","right grip"],["left-grip","path","left grip"],["touchpad","path","touchpad"],["mute","path","mute bar"],["ps","path","PS logo"],["speaker","group","speaker holes"],["lightbar","group","lightbar"],["lightbar-left","path","lightbar left"],["lightbar-right","path","lightbar right"],["menu-buttons","group","create / options"],["options","path","Options"],["create","path","Create"],["create-icon","group","create glyph"],["options-icon","group","options glyph"],["dpad","group","d-pad"],["dpad-up","group","d-pad up"],["dpad-down","group","d-pad down"],["dpad-right","group","d-pad right"],["dpad-left","group","d-pad left"],["face-buttons","group","face buttons"],["cross","circle","Cross"],["square","circle","Square"],["circle","circle","Circle"],["triangle","circle","Triangle"],["thumbsticks","group","thumbsticks"],["left-stick","group","left stick"],["l3-border","circle","left stick well"],["l3","circle","left stick cap"],["right-stick","group","right stick"],["r3-border","circle","right stick well"],["r3","circle","right stick cap"]]
+    var BODY_FILL = "#dbe3ed"
+    var BODY_INK = "#5e6672"
+    var stage = document.getElementById('stage')
+    var svg = stage.querySelector('svg')
+    var labelLayer = document.getElementById('labels')
+    var stateLine = document.getElementById('state-line')
+
+    if (BODY_FILL) {
+      stage.style.setProperty('--body-fill', BODY_FILL)
+      // Outlines must read on the body fill, so ink is a darkened body tone.
+      stage.style.setProperty('--body-ink', BODY_INK)
+      stage.style.setProperty('--ds-stroke', BODY_INK)
+    }
+
+    var STATES = {
+      charging: { color: '#ff7a00', label: 'Charging', detail: 'pulsing #ff7a00', pulse: true },
+      high: { color: '#2d7dff', label: 'High', detail: 'above 50% · #2d7dff', pulse: false },
+      medium: { color: '#ffb020', label: 'Medium', detail: '21–50% · #ffb020', pulse: false },
+      low: { color: '#ff5a5f', label: 'Low', detail: '20% or below · #ff5a5f', pulse: false }
+    }
+    function applyState(key) {
+      var s = STATES[key]
+      stage.style.setProperty('--lightbar', s.color)
+      svg.classList.toggle('is-charging', s.pulse)
+      stateLine.innerHTML = '<span class="state-dot" style="background:' + s.color + '"></span><b>' + s.label + '</b> · ' + s.detail
+      document.querySelectorAll('#sim button').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.state === key))
+      })
+    }
+    document.querySelectorAll('#sim button').forEach(function (b) {
+      b.addEventListener('click', function () { applyState(b.dataset.state) })
+    })
+    applyState('charging')
+
+    // --- labels ------------------------------------------------------------
+    var placed = []
+    function overlaps(a, b) {
+      return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom)
+    }
+    function drawLabels() {
+      labelLayer.innerHTML = ''
+      placed = []
+      var sr = svg.getBoundingClientRect()
+      var pr = stage.getBoundingClientRect()
+      var ox = sr.left - pr.left, oy = sr.top - pr.top
+      var scale = svg.clientWidth / 1117
+      var items = []
+      REGISTRY.forEach(function (entry) {
+        var el = svg.querySelector('#' + CSS.escape(entry[0]))
+        if (!el) return
+        var bbox = el.getBBox()
+        items.push({ entry: entry, bbox: bbox, area: bbox.width * bbox.height })
+      })
+      items.sort(function (a, b) { return b.area - a.area })
+      items.forEach(function (item) {
+        var entry = item.entry, bbox = item.bbox
+        var cx = ox + (bbox.x + bbox.width / 2) * scale
+        var cy = oy + (bbox.y + bbox.height / 2) * scale
+        var node = document.createElement('span')
+        node.className = 'label' + (entry[1] === 'group' ? ' group' : '')
+        node.textContent = entry[0]
+        node.style.visibility = 'hidden'
+        node.style.left = '0px'
+        node.style.top = '0px'
+        labelLayer.appendChild(node)
+        var w = node.offsetWidth, h = node.offsetHeight
+        var candidates = [[0, -16], [0, 16], [52, -34], [-52, -34], [52, 34], [-52, 34],
+          [0, -36], [0, 36], [0, -56], [0, 56], [92, 0], [-92, 0], [92, -56], [-92, -56],
+          [92, 56], [-92, 56], [0, -76], [0, 76]]
+        var ring = [22, 40, 62, 86, 112, 140]
+        var angles = [-90, -60, -30, 0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]
+        ring.forEach(function (r) {
+          angles.forEach(function (deg) {
+            var rad = deg * Math.PI / 180
+            candidates.push([Math.round(Math.cos(rad) * r), Math.round(Math.sin(rad) * r * 0.8)])
+          })
+        })
+        var spot = null
+        for (var i = 0; i < candidates.length; i++) {
+          var x = cx + candidates[i][0], y = cy + candidates[i][1]
+          var box = { left: x - w / 2 - 4, right: x + w / 2 + 4, top: y - h / 2 - 4, bottom: y + h / 2 + 4 }
+          if (!placed.some(function (p) { return overlaps(box, p) })) { spot = { x: x, y: y, box: box }; break }
+        }
+        var target = spot || { x: cx, y: cy - 16, box: { left: cx - w / 2 - 4, right: cx + w / 2 + 4, top: cy - 27, bottom: cy - 5 } }
+        node.style.left = target.x + 'px'
+        node.style.top = target.y + 'px'
+        node.style.visibility = ''
+        placed.push(target.box)
+        var dx = target.x - cx, dy = target.y - cy
+        var dist = Math.sqrt(dx * dx + dy * dy)
+        if (dist > h) {
+          var lead = document.createElement('span')
+          lead.className = 'lead'
+          lead.style.left = cx + 'px'
+          lead.style.top = cy + 'px'
+          lead.style.width = (dist - h / 2) + 'px'
+          lead.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)'
+          labelLayer.appendChild(lead)
+        }
+      })
+    }
+
+    var labelsBtn = document.getElementById('btn-labels')
+    labelsBtn.addEventListener('click', function () {
+      var next = labelsBtn.getAttribute('aria-pressed') !== 'true'
+      labelsBtn.setAttribute('aria-pressed', String(next))
+      labelLayer.classList.toggle('is-hidden', !next)
+      if (next) drawLabels()
+    })
+
+    var activeBtn = document.getElementById('btn-active')
+    activeBtn.addEventListener('click', function () {
+      var on = activeBtn.getAttribute('aria-pressed') === 'true'
+      activeBtn.setAttribute('aria-pressed', String(!on))
+      ;['l2-active', 'r2-active'].forEach(function (id) {
+        var el = svg.querySelector('#' + id)
+        if (el) el.setAttribute('opacity', on ? '0' : '1')
+      })
+    })
+
+    drawLabels()
+    window.addEventListener('resize', function () {
+      if (!labelLayer.classList.contains('is-hidden')) drawLabels()
+    })
+  })()
+</script>
+</body>
+</html>

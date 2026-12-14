@@ -24,6 +24,12 @@ export interface ControllerSnapshot {
     /** True once the controller has supplied a battery value or status. */
     known: boolean
   }
+  /**
+   * Controller body colour name (e.g. "White"), or null when disconnected or
+   * unknown. This is the only factory detail that crosses IPC — never the
+   * serial number.
+   */
+  bodyColor: string | null
   updatedAt: number
 }
 
@@ -40,5 +46,6 @@ export const INITIAL_CONTROLLER_SNAPSHOT: ControllerSnapshot = {
     charge: 'unknown',
     known: false
   },
+  bodyColor: null,
   updatedAt: 0
 }
