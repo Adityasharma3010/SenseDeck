@@ -337,20 +337,6 @@ button {
 
 /* ---------- controller ---------- */
 
-.controller-glow {
-  position: absolute;
-  top: 30%;
-  left: 50%;
-  width: 30cqw;
-  height: 22cqw;
-  transform: translateX(-50%);
-  background: radial-gradient(ellipse at center, var(--accent-soft), transparent 66%);
-  filter: blur(28px);
-  opacity: 0.6;
-  z-index: 0;
-  pointer-events: none;
-}
-
 .controller-position {
   position: absolute;
   top: 50%;
@@ -369,45 +355,38 @@ button {
   isolation: isolate;
 }
 
-.controller-image {
+.controller-svg {
   display: block;
   width: 100%;
-  height: auto;
   filter: drop-shadow(0 20px 16px rgba(0, 0, 0, 0.72));
 }
 
-.lightbar-color {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: var(--lightbar);
-  -webkit-mask-image: var(--lightbar-mask);
-  mask-image: var(--lightbar-mask);
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-  mix-blend-mode: color;
-  pointer-events: none;
-}
-
-.hotspot-layer {
-  position: absolute;
-  inset: 0;
+.controller-svg svg {
+  display: block;
   width: 100%;
-  height: 100%;
-  overflow: visible;
-  z-index: 2;
-  pointer-events: none;
+  height: auto;
 }
 
-.hotspot {
-  fill: transparent;
-  stroke: transparent;
-  stroke-width: 0;
-  pointer-events: none;
+/* Charging lightbar pulse. Scoped to the prepared SVG's class. */
+@keyframes lightbarPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.controller-svg.is-charging .ds-lightbar {
+  animation: lightbarPulse 1.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controller-svg.is-charging .ds-lightbar {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 .floor-shadow {

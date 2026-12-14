@@ -1,27 +1,25 @@
+import { useMemo } from 'react'
 import type { CSSProperties } from 'react'
-import controllerUrl from '../../assets/generated/controller.png'
-import { lightbarMaskDataUrl } from '../../assets/generated/lightbar-mask'
-import { HotspotLayer } from './HotspotLayer'
+import controllerSvg from '../../assets/generated/controller.svg?raw'
 
-const maskStyle = {
-  ['--lightbar-mask' as string]: `url("${lightbarMaskDataUrl}")`
-} as CSSProperties
+/**
+ * Renders the prepared controller SVG inline. The SVG's own style block is
+ * scoped to `.ds-controller`, and colours come from CSS custom properties:
+ * `--ds-stroke`, `--body-fill`, `--body-ink` and `--lightbar`.
+ */
+export function ControllerGraphic({ style }: { style?: CSSProperties }) {
+  // The markup is a build-time asset from our own repository, not user input.
+  const markup = useMemo(() => ({ __html: controllerSvg }), [])
 
-export function ControllerGraphic() {
   return (
     <div className="controller-position">
       <div className="controller-float">
         <div className="controller-media">
-          <img
-            className="controller-image"
-            src={controllerUrl}
-            width={2054}
-            height={1601}
-            alt="DualSense controller"
-            draggable={false}
+          <div
+            className="controller-svg"
+            style={style}
+            dangerouslySetInnerHTML={markup}
           />
-          <div className="lightbar-color" style={maskStyle} aria-hidden="true" />
-          <HotspotLayer />
         </div>
       </div>
     </div>

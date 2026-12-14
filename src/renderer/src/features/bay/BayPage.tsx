@@ -43,7 +43,6 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
 
         {controller.mounted && (
           <div className={`scene-layer scene-connected ${controller.visible ? 'is-visible' : ''}`}>
-            <div className="controller-glow" aria-hidden="true" />
             <div className="floor-shadow" aria-hidden="true" />
             {connected && snapshot.transport && <ConnectionBeam transport={snapshot.transport} />}
             <TriggerHud />
