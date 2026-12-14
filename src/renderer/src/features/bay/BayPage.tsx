@@ -46,7 +46,7 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
             <div className="floor-shadow" aria-hidden="true" />
             {connected && snapshot.transport && <ConnectionBeam transport={snapshot.transport} />}
             <TriggerHud />
-            <ControllerGraphic />
+            <ControllerGraphic snapshot={snapshot} />
           </div>
         )}
 
