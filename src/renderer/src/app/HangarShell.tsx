@@ -26,7 +26,7 @@ function PageContent({
     case 'tools':
       return <ToolsPage />
     case 'core':
-      return <CorePage />
+      return <CorePage snapshot={snapshot} />
   }
 }
 
