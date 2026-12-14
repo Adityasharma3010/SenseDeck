@@ -1,0 +1,594 @@
+# SenseDeck — Build Plan
+
+A Windows desktop app for the Sony DualSense controller: diagnostics, lighting,
+and useful desktop features. Built phase by phase; nothing from a later phase
+gets built early.
+
+---
+
+## Current status (Phase 1)
+
+**Done**
+- Proof gate passed over USB and Bluetooth: Electron main loads node-hid and
+  dualsense-ts, and reads connection, transport, battery and charge.
+- Electron shell, typed preload/IPC, 60 Hz publisher, custom Windows title bar,
+  floating dock, Bay and honest phase placeholders.
+- Live USB/BT connection, real battery percentage, 10-segment threshold ring,
+  charging sweep, `Full reported at N%` rule, empty docking bay and
+  connect/disconnect crossfade.
+- Typecheck and production build pass. Nothing is committed or pushed.
+
+**Untested**
+- Live disconnect/reconnect with the controller physically off.
+- `Full` at 80% in the running app after the UI pass (formatter verified; the
+  controller has not been on USB at 80%+ Full since).
+- Bluetooth `On battery` after the latest UI-only pass (verified live at 70%
+  before it; the status code is unchanged).
+- Hover/focus/press and reduced-motion visuals are implemented but not
+  screenshot-verified.
+
+**Known issues**
+- **Animations are temporary. Revisit them in Phase 2, after the SVG work. I
+  want a different style.**
+- The trigger HUD is idle until Phase 2; battery is 10% granularity; no
+  history, tray or alerts yet.
+- `design/controller.png` and the generated mask are local/gitignored. A fresh
+  clone needs the render; `npm run prepare:assets` copies and generates it.
+
+**Decisions**
+- Custom title bar; idle trigger HUD in Phase 1; ring colour from battery, not
+  the lightbar; `Full` below 99% shown as reported, never 100%; serial never
+  shown or logged; flat floating dock with one sliding indicator; controller
+  and HUD stay inside the ring at 1000×660 and 1200×780.
+
+---
+
+## 1. Intent
+
+A premium-feeling desktop utility for one (later several) DualSense controllers.
+The controller is the subject of the app, not a footnote: a large controller
+render reacts to real input, and the accent color follows the lightbar.
+
+**Who it's for:** the owner, on their own Windows 11 machine, using the controller
+at a desk and in games. Not a website, not a kiosk, not a shareable web app.
+
+**Success looks like:** plug in or pair the controller, open the app, and see
+honest live state within a second — battery, charging, every button, stick,
+trigger, touchpad point and gyro axis — with a UI that feels like a hangar bay
+built around the controller rather than a form.
+
+**Why now:** Sony's own tooling on Windows is thin. `dualsense-ts` now exposes
+the full input/output surface, so a real desktop app is a weekend-per-phase job
+instead of a protocol project.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- Accurate, live controller state from the main process, displayed at a smooth
+  60 fps.
+- Battery, charging, and (Phase 5) learned time-to-empty / time-to-full
+  estimates.
+- Full lighting control, including a lightsaber ignition driven by real gyro
+  motion.
+- Small, genuinely useful desktop extras: shortcuts, mouse mode, tray,
+  mini-game, health history.
+- A polished, dark, animated UI with clear disconnected states.
+
+**Non-goals**
+- No Xbox/PlayStation emulation. **ViGEmBus is explicitly excluded** — retired,
+  and Xbox emulation is not planned.
+- No cloud, accounts, telemetry, or paid services.
+- No macOS/Linux build in this plan (architecture stays portable; testing is
+  Windows).
+- No audio streaming/playback features (out of scope).
+- No DualSense Edge / FlexStrike support (not supported by the library yet).
+
+**Anti-goals** (a failure even if it "works")
+- Fake or placeholder sensor values. Unknown state shows as unknown.
+- UI stutter or dropped frames caused by controller polling.
+- A renderer that can touch Node, HID, or the filesystem directly.
+- Feature creep: shipping Phase 3 pieces while building Phase 1.
+- Hidden background behaviour (mouse mode, shortcuts) with no obvious off
+  switch.
+
+---
+
+## 3. Constraints and working rules
+
+- **Stack:** electron-vite, React, TypeScript, Tailwind CSS, dualsense-ts,
+  node-hid.
+- **All controller access in the Electron main process.** The UI only sees a
+  typed preload/IPC bridge.
+- `contextIsolation: true`, `nodeIntegration: false` (and `sandbox: true`).
+- **Throttle UI input updates to ~60/sec** (one 16 ms publish loop in main).
+- **One folder per feature.**
+- Before each phase: show a short plan, wait for OK. Build only that phase.
+- Read library docs/types before using an API. Never guess.
+- If something isn't possible: say so. Never invent data.
+- Check USB vs Bluetooth behaviour for every controller feature.
+- Install packages only when the phase needs them, and say why.
+- Never `git push` or delete files without asking.
+- Never display or log the controller serial number.
+- After changes: run type check and build; fix errors.
+- End each phase with: what changed, how to test it, known limits. Then stop.
+
+**Licensing note:** `dualsense-ts` is LGPL-3.0 — usable as a dependency.
+Reference projects (`daidr/dualsense-tester`, `hammadxcm/playstation-controller-tester`)
+are for reading/protocol insight only; no code copied, no licence assumed.
+Sony/DualSense are named only for compatibility; no Sony branding or logos.
+The controller render (`design/controller.png`) is supplied by the owner, used
+locally, and excluded from git. `design/lightbar-mask.png` is generated from it
+and excluded too; the generator script is kept.
+
+---
+
+## 4. Verified library facts (checked 2026-12-13)
+
+From the dualsense-ts 6.16.1 README and npm registry:
+
+| Fact | Detail |
+|---|---|
+| Node usage | `const controller = new Dualsense()` auto-connects and auto-reconnects. |
+| Transport | `controller.wireless` → `true` on Bluetooth. Reports survive USB↔BT switches (same device). |
+| Connection events | `controller.connection.on("change", ({ active }) => …)` |
+| Battery | `controller.battery.level.state` (0–1, **10% hardware steps**, buffered/normalized by the lib). May take ~1 s after connect. |
+| Charging | `controller.battery.status.state` → `ChargeStatus.Charging / Discharging / Full`. |
+| Input volume | "over 250 `input` events per second" — must throttle in main. |
+| Sticks | `controller.left.analog` → `.x.state`, `.y.state` (−1…1), `.magnitude`, `.direction` (radians). |
+| Triggers | `.trigger.pressure` (0–1) and `.trigger.active`. |
+| Touchpad | Two touch points, each with `.contact`, `.x.state`, `.y.state`; `.tracker` for touch IDs; `.button` for the physical click. |
+| Motion | `gyroscope` / `accelerometer` with factory calibration applied; `orientation` gives fused pitch/yaw/roll + quaternion + `tiltRoll`; `shake` detector built in. |
+| Outputs | `lightbar.set({r,g,b})`, `playerLeds`, `mute.setLed()`, `rumble`, `trigger.feedback`, audio controls, power-save flags. |
+| Module format | CommonJS (`dist/index.js`, no `"type": "module"`), peer dep `node-hid ^3`, N-API. |
+| Licence | LGPL-3.0. |
+
+**WebHID is not used** — this is a Node/Electron app; node-hid only.
+
+**Battery decoding:** dualsense-ts reads one HID byte: the low nibble / 10 is
+the level, the high nibble is `ChargeStatus`. A controller can therefore report
+`Full` while its level is below 100% (observed: 80% + Full over USB). The UI
+shows the real level and `Full reported at N%`, never "Fully charged" or 100%
+unless the level is actually 99–100%.
+
+See §10 for the per-feature USB/Bluetooth matrix.
+
+---
+
+## 5. Architecture
+
+```
+┌──────────────────────── Electron main ────────────────────────┐
+│  controller service (only place that touches Dualsense)        │
+│    Dualsense instance → raw events ─┐                         │
+│    snapshot builder                 ├─ 16 ms publish loop     │
+│    change detection                 │   → webContents.send    │
+│  window + app lifecycle            ─┘                         │
+└───────────────────────────────┬───────────────────────────────┘
+                                │ typed IPC (contextBridge)
+┌───────────────────────────────┴───────────────────────────────┐
+│  preload: window.senseDeck.controller.{getState,onState}       │
+├───────────────────────────────────────────────────────────────┤
+│  renderer (React): store + useSyncExternalStore → feature UI   │
+└───────────────────────────────────────────────────────────────┘
+```
+
+**Why push, not pull:** one 16 ms timer in main builds a single flat snapshot
+and sends it only when values changed (plus a 1 s heartbeat). The renderer never
+invokes at 60 Hz, so IPC cost stays flat and a busy UI can't starve the
+controller. Publishing pauses while the window is minimized/hidden.
+
+**Snapshot contract** (shared between main, preload, renderer — `src/shared/`):
+
+```ts
+type Transport = 'usb' | 'bluetooth'
+type ChargeState = 'charging' | 'discharging' | 'full' | 'unknown'
+
+interface ControllerSnapshot {
+  connected: boolean
+  transport: Transport | null
+  battery: { level: number | null; charge: ChargeState } // level 0..1, null = not read yet
+  updatedAt: number
+}
+```
+
+Phase 2 extends this with `buttons`, `sticks`, `triggers`, `touchpad`, `motion`
+— additive fields, same pipeline.
+
+**Process boundaries**
+- Main: app lifecycle, window, tray (later), Dualsense, all OS actions.
+- Preload: `contextBridge.exposeInMainWorld('senseDeck', …)` only. No Node
+  modules leaked. Channel names live in `src/shared/`.
+- Renderer: React + Tailwind. No `require`, no `node-hid`, no direct IPC channel
+  strings.
+
+**Security**
+- `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`,
+  `webSecurity: true`.
+- `setWindowOpenHandler(() => ({ action: 'deny' }))`; block `will-navigate`.
+- CSP meta in `index.html`: `default-src 'self'; script-src 'self';
+  style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'`
+  (dev adds the Vite websocket origin).
+- No remote content is ever loaded.
+
+**Folder layout**
+
+```
+src/
+  main/
+    index.ts                 app lifecycle, window, security handlers
+    ipc.ts                   typed IPC handlers
+    controller/
+      service.ts             Dualsense lifecycle, event wiring
+      snapshot.ts            raw controller → ControllerSnapshot (pure)
+  preload/
+    index.ts                 contextBridge API
+    index.d.ts               window.senseDeck types
+  shared/
+    controller.ts            DTOs + channel constants
+  renderer/
+    index.html
+    src/
+      main.tsx
+      app/                   HangarShell, Dock, HangarStage, nav model
+      features/
+        bay/                 Phase 1 (Dashboard)
+        scan/                Phase 2+ (Test)
+        forge/               Phase 4 (Lights)
+        tools/               Phase 6+
+        core/                Phase 9 (Settings)
+      components/hud/        HUD surfaces, readouts, status pill
+      components/controller/ ControllerGraphic + part ids
+      lib/                   controller store/hooks, formatting helpers
+      styles/index.css       Tailwind + design tokens
+design/
+  controller.png             local controller render (gitignored)
+  lightbar-mask.png          generated lightbar alpha mask (gitignored)
+  make-lightbar-mask.ps1     regenerates the mask from controller.png
+  hangar-mockup.html         static design reference
+```
+
+**Multi-controller:** Phase 1 uses a single `new Dualsense()`, isolated behind
+`controller/service.ts`. Phase 9 swaps that service to `DualsenseManager` (the
+library says not to mix the two); the IPC contract only grows (controllers keyed
+by slot), so the UI change is contained. No preemptive complexity now.
+
+---
+
+## 6. UI design plan — "The Hangar"
+
+**Concept.** The app is a hangar bay for the controller, not a screen that
+happens to contain one. A full-bleed deep-space field with a faint perspective
+grid floor. The controller floats in the centre of the stage, casting a soft
+glow in the lightbar colour. The stage is continuous: state lives in HUD
+readouts around the airframe, and navigation is a floating dock bar at the bottom.
+Quiet, engineered, cinematic.
+
+**Stage**
+- Window 1200 × 780 default, min 1000 × 660, painted `#04060A` before first
+  paint. Hidden native title bar with Windows overlay; the top strip is the drag
+  region.
+- One full-bleed stage; scenes (Bay, Scan, Forge, Tools, Core) replace each
+  other in place. No page chrome, no route bar.
+- Top strip: small hexagon mark + SENSEDECK wordmark left; current bay and link
+  chip right.
+- The hangar floor: perspective grid anchored at the lower third, fading to the
+  horizon; a soft radial pool of light under the controller.
+- Decorative HUD brackets and hairlines frame the stage corners — structure,
+  not noise.
+
+```
+┌ SENSEDECK ────────────────────────── BAY 01 ──── ● USB · 87% ┐
+│                  L1   L2━━        R1   R2━━                 │
+│                    ╭───── 10-segment ring ─────╮             │
+│                    │                            │             │
+│                    │    floating controller     │             │
+│                    │   render + hotspot layer   │             │
+│                    ╰────────────────────────────╯             │
+│                        87%  (green > 50%)                   │
+│                        CHARGING · USB                        │
+│                              │ beam                          │
+│          ╭────── Bay   Scan   Forge   Tools   Core ──────╮   │
+└──────────────────────────────────────────────────────────────┘
+```
+
+**Navigation: floating dock bar.** A centred translucent bar at the bottom with
+five equal-width items — Bay (Dashboard), Scan (Test), Forge (Lights), Tools,
+Core (Settings). Icons and labels share one baseline, with no arc offsets. A
+single sliding indicator marks the active item. Hover lifts the icon glow,
+focus-visible draws a clear ring, and press gives a small scale response. All
+five exist from day one; unfinished scenes show an honest "Phase N" placeholder
+inside the stage.
+
+**Controller.** A transparent controller render at `design/controller.png`
+(2054 × 1601, aspect ratio kept), floating above the floor with a slow bob and a
+soft contact shadow. The asset is local-only and gitignored. A separate hotspot
+SVG layer shares the same `0 0 2054 1601` viewBox and sits exactly over the
+image; every interactive part has a stable `data-part` id (`l2`, `l1`, `r1`,
+`r2`, `dpad-up/down/left/right`, `create`, `options`, `touchpad`, `triangle`,
+`circle`, `cross`, `square`, `ps`, `mute`, `left-stick`, `right-stick`). That
+layer drives press highlights and Scan pass/check/fail marks. A mockup-only
+"Outline hotspots" toggle checks alignment; it is not part of the app. On
+connect the controller fades in over ~450 ms; there is no controller in the
+disconnected bay to fade out.
+
+**Lightbar recolour.** The blue lightbar pixels beside and below the touchpad
+are extracted into `design/lightbar-mask.png` (same 2054 × 1601 canvas) by
+`design/make-lightbar-mask.ps1`. The script keeps only sizeable connected blue
+regions, excluding reflections around the sticks, and dilates the selection
+slightly. The UI applies that mask to a CSS layer filled with `--lightbar` and
+composited in `color` blend mode, so blue, green and red all keep the
+lightbar's shading without a blue fringe. There are no drawn overlay strips.
+Chromium blocks `file://` CSS-mask fetches, so the renderer must inline the PNG
+as a build-time data URL (the mockup embeds it); the PNG remains the generated
+source. The mask is gitignored and regenerated from `controller.png`.
+
+**Shoulder/trigger HUD.** Above the controller, inside the top of the ring: L1
+and R1 as digital lamps, L2 and R2 with 0–100% fill bars. Live in Phase 2; idle
+and empty in Phase 1. In the disconnected state the strip is absent — no fake
+input. The HUD is 62% of the ring width and sits deep enough that its corners
+stay inside the ring at 1000×660 and 1200×780. The controller canvas is 38cqw
+inside a 41.7cqw ring; the ring never passes behind it.
+
+**Battery: reactor ring.** Ten segments around the controller, one per hardware
+10% step. Colour comes from the battery, never the lightbar: green above 50%,
+amber 21–50%, red at 20% or below. The current partial step fades at its true
+fraction. Charging keeps the current colour and adds a slow sweep around the
+ring. Unknown or disconnected: all segments unlit. The percentage and state text
+stay below the ring (`Charging · USB`, `On battery · Bluetooth`, `Fully
+charged`); before the first reading, `Reading battery…` — never a placeholder
+number. If the status is `Full` below 99%, show the real level and
+`Full reported at N%`; never imply 100%. The ring stays clear of the visible
+controller body. `dualsense-ts` defaults status to `Discharging` and may not
+emit a change when it stays that way; seed the current status when the first
+real level reading arrives, so Bluetooth shows `On battery`, not `Charge status
+unknown`.
+
+**Connection beam.** A vertical beam from the floor to the controller
+underside. USB = a solid bright cable with a small travelling pulse;
+Bluetooth = three expanding wave arcs pulsing outward. Disconnected = the beam
+breaks and dims, with `NO LINK` where the transport label would be.
+
+**Disconnected: empty docking bay.** No controller image, no silhouette, no
+hotspots, no lightbar layer and no trigger HUD. The floor grid stays. Inside the
+unlit battery ring is a faint pulsing docking ring on the floor, with
+`AWAITING LINK`, the two pairing steps and a waiting dot centred above it. The
+readout below the ring shows `—` and `No controller`. On connect the controller
+fades in over ~450 ms.
+
+**Scan mode.** Scan (Phase 3) swaps the stage to an X-ray treatment: the
+controller stays visible as a translucent shell, and the hotspot layer outlines
+and tags each part Pass / Check / Fail as the user works through it. The summary
+report appears as a HUD sheet, not a modal. The lightbar itself can take the same
+pass/check/fail tint via the mask layer.
+
+**Tokens** (CSS variables, consumed by Tailwind v4 `@theme`)
+
+| Token | Value | Use |
+|---|---|---|
+| `--bg-deep` | `#04060A` | space beyond the floor |
+| `--bg-stage` | `#070B12` | stage falloff |
+| `--hud` | `rgba(12,18,28,0.55)` | translucent HUD surfaces, backdrop blur |
+| `--hud-line` | `rgba(126,190,255,0.14)` | HUD hairlines/brackets |
+| `--text` | `#E8EEF7` | primary |
+| `--muted` | `#8794A8` | secondary |
+| `--accent` | `#2D7DFF` | follows the lightbar from Phase 4; DualSense blue by default |
+| `--accent-soft` | `rgba(45,125,255,0.35)` | glows, beams, ripples |
+| `--lightbar` | follows the actual lightbar; `#2D7DFF` default | the masked lightbar recolour only |
+| `--power-good` | `#3DDC97` | battery above 50% |
+| `--power-warn` | `#FFB020` | battery 21–50% |
+| `--power-low` | `#FF5A5F` | battery 20% or below |
+| `--ok` | `#3DDC97` | connected transport/full charge |
+| `--warn` | `#FFB020` | low battery alerts |
+| `--danger` | `#FF5A5F` | disconnected/error |
+| `--grid` | `rgba(110,160,220,0.08)` | perspective floor |
+| `--wire` | `#7FC8FF` | Scan marks and cyan accents |
+
+**Type.** Segoe UI Variable (system, Windows 11) for prose and labels; Cascadia
+Mono → Consolas for readouts, percentages, HUD tags and dock micro-labels so
+live numbers don't jiggle. Same fonts as before; no webfont dependency.
+
+**Motion.**
+- Ambient: 6–8 s float/bob on the controller, 10 s beam pulse, 6–8 s charging
+  sweep around the battery ring. Subtle enough to read as levitation, not
+  animation.
+- Screen changes: outgoing scene fades and lifts 4 px while the incoming scene
+  fades and rises 8 px; ~250 ms. The dock indicator slides between equal-width
+  items (~230 ms). Dock hover/focus/press feedback is immediate.
+- Connect/disconnect: controller and empty-bay scenes crossfade over ~250 ms;
+  the ring/readout update with the connection state.
+- Button press: hotspot highlight + a 400 ms floor ripple (Phase 2); dock change
+  uses the same transition.
+- All loops pause when the window is hidden/minimized (renderer visibility
+  listener) and when `prefers-reduced-motion: reduce`: float, charging sweep,
+  pad pulse, ripple, beam and page/scene transitions become immediate.
+- No animation library in Phase 1; gsap enters only for Phase 4 ignition
+  timelines.
+
+**Accessibility.** The controller image has an alt label; the hotspot/overlay
+SVG is `aria-hidden`. Real text for all readouts, live region for
+connection/battery changes, ≥ 4.5:1 contrast on translucent HUD surfaces (solid
+backing under small text), visible keyboard focus on every dock item, no
+colour-only meaning (battery state has percentage + words; charging has icon +
+words; Pass/Check/Fail has text). Reduced motion and hidden-window pausing are
+required, not optional.
+
+**Static design reference.** `design/hangar-mockup.html` — Bay (connected, USB,
+87% charging) and the empty docking bay, with an "Outline hotspots" toggle for
+alignment. `design/controller.png` and the generated `design/lightbar-mask.png`
+are local-only image assets (gitignored).
+
+---
+
+## 7. Packages by phase
+
+Install only when the phase starts; state the reason each time.
+
+| Phase | Package | Why |
+|---|---|---|
+| 1 | electron, electron-vite, vite | app shell + build |
+| 1 | react, react-dom | UI |
+| 1 | typescript, @types/* | types |
+| 1 | tailwindcss + @tailwindcss/vite | styling |
+| 1 | dualsense-ts, node-hid | controller HID |
+| 1 (fallback) | @electron/rebuild | only if node-hid's N-API prebuild fails |
+| 3 | — | test logic in-app; no package |
+| 4 | gsap | lightsaber ignition / effect timelines |
+| 5 | electron-store | battery history persistence |
+| 6 | electron-store, @jitsi/robotjs | profiles; mouse mode + shortcuts |
+| 7 | — (built-in Notification) | coding companion |
+| 8 | matter-js | tilt maze |
+| 9 | electron-store | health history, presets |
+| 10 | electron-builder | Windows installer |
+
+Deliberately absent: react-router (five fixed bays, ~40-line nav model),
+icon library (hand-drawn inline SVG set), date/color/state libraries.
+
+`electron-store` v12 is ESM-only and needs Node ≥22 — confirm bundling strategy
+when Phase 5 lands, don't assume.
+
+---
+
+## 8. Build phases
+
+Each phase: short plan → OK → build → typecheck + build → report. Scope is a
+hard fence.
+
+### Phase 1 — Foundation, connection, battery
+Scaffold; main/preload/renderer split; shared DTOs; typed IPC; Dualsense
+service; 60 Hz publisher with change detection; Hangar shell + floating dock bar;
+Bay with floating controller image, aligned hotspot layer, mask-driven lightbar,
+reactor ring with battery thresholds and charging sweep, idle shoulder/trigger
+HUD, connection beam, empty docking bay disconnected state and connect/disconnect
+crossfades; page transitions; security baseline.
+**Prove node-hid works in Electron before any UI work.**
+*Done when:* USB and BT both connect, battery/charging show correctly, pulling
+the cable updates state within ~1 s, no renderer Node access.
+
+### Phase 2 — Live inputs
+Extend snapshot: face buttons, dpad, bumpers, triggers (pressure), sticks
+(x/y + magnitude), touchpad points + click, gyro/accel + orientation. The
+floating controller reacts, tilts with gyro, and emits a ripple on each press;
+the L1/R1/L2/R2 HUD comes alive with fill bars; a live HUD readout sits beside
+it. Calibration-aware values straight from the library. No recording, no tests
+yet.
+*Check:* every control individually over USB and BT; 60 fps with stick circles.
+
+### Phase 3 — Guided Full Test
+Scan mode: an X-ray view of the controller marks each tested part pass or fail
+on the hotspot layer as you go. Step-by-step flows: stick drift, stick range,
+every button, trigger range, touchpad, gyro, rumble, lights. Per-step
+Pass/Check/Skipped; summary report.
+Judgement thresholds are explicit constants, visible in the UI. Nothing is
+auto-marked Pass.
+*Note:* rumble + lights make this the first phase that writes output reports.
+
+### Phase 4 — Lights
+Lightbar color picker, static + software-driven effects (breathing, pulse,
+rainbow — driven by our loop, since firmware effects are one-shot), player LED
+patterns, mic LED modes, brightness; lightsaber ignition using gyro swing and
+clash (shake detector), effect editor (save/edit custom effects). The mask
+recolours the actual lightbar; accent color follows.
+*Check:* how each output behaves over BT (slower writes) vs USB.
+
+### Phase 5 — Battery estimates & alerts
+Learn time per 10% step, draining and charging separately (electron-store).
+Estimates shown as `~73%`; time-to-empty or time-to-full; `Learning…` + hardware
+level until enough data. Recalculate on charging start/stop. Low/full
+notifications; tray battery; finder (controller rumble/pulse while connected
+only).
+*Check:* estimates recover correctly across plug/unplug and app restart.
+
+### Phase 6 — Desktop tools
+Tray mode; profiles; mouse mode with a global off shortcut; button shortcuts;
+radial menu (transparent overlay window). **Spike @jitsi/robotjs against our
+Electron version first** — it's an unmaintained native module; if it fails, say
+so before building mouse mode.
+
+### Phase 7 — Coding companion
+Build-status lights (from a local signal the user configures), git/dev
+shortcuts, notifications. Exact integration decided with you at phase start.
+
+### Phase 8 — Mini-game
+Tilt maze with matter-js. Skill result and hardware result reported separately.
+
+### Phase 9 — Health & extras
+One at a time: health history, battery saver, multiple controllers
+(DualsenseManager migration), idle reminder, PC lock on hold combo, meeting mic
+mute, preset import/export. Mic mute timing on Windows needs evaluation — the
+host sets mute, so this may require a per-app audio approach.
+
+### Phase 10 — Windows installer
+electron-builder NSIS; asar-unpack native `.node` files; verify on a clean
+machine; code-signing decision left to you.
+
+---
+
+## 9. Battery estimate design (Phase 5)
+
+- Hardware reports 10% steps. Store a timestamped sample on every level change.
+- Per direction (draining, charging) keep a rolling average of seconds per 10%
+  step, per local controller profile (opaque local id; never the serial);
+  discard outliers (app closed, suspend).
+- Remaining time = steps left × learned step duration. Display `~73%` and
+  `about 3 h 10 m remaining` (or `until full`).
+- Fewer than 2 completed steps in the current direction → `Learning…`, show the
+  hardware level only.
+- Charging start/stop: close the open segment and switch estimators immediately.
+- Never show 0% or a time estimate when the level is unread.
+
+---
+
+## 10. USB vs Bluetooth matrix (start; verify each phase)
+
+| Feature | USB | Bluetooth | Notes |
+|---|---|---|---|
+| Connect / reconnect | ✓ | ✓ | `controller.wireless` tells which |
+| Battery + charge state | ✓ | ✓ | 10% steps, may lag ~1 s after connect |
+| Buttons, sticks, triggers | ✓ | ✓ | same input reports |
+| Touchpad, gyro, accel | ✓ | ✓ | |
+| Lightbar, player LEDs, mic LED | ✓ | ✓ | BT output reports slower |
+| Rumble / adaptive triggers | ✓ | ✓ | BT update rate lower |
+| Firmware / factory info | ✓ | ✓ | read after connect |
+| Audio transport | ✓ | ✗ | USB only; not used by this app |
+| Mic mute button | ✓ | ✓ | Press is reported; Windows host doesn't auto-mute |
+
+## 11. Risks and unknowns
+
+1. **node-hid prebuild vs Electron 45** — highest Phase 1 risk. Prove first; fall
+   back to `@electron/rebuild` + build tools if needed.
+2. **Battery flapping** — library buffers/normalizes; still expect step noise.
+   The UI shows steps honestly rather than inventing precision.
+3. **Bluetooth output latency** — lights/rumble effects must tolerate slower BT
+   writes; don't drive them above the link rate.
+4. **robotjs** (Phase 6) — unmaintained, native; spike before building on it.
+5. **Mic mute / PC lock** (Phase 9) — Windows has no simple per-app mic mute;
+   evaluate before promising.
+6. **electron-store ESM** (Phase 5+) — bundling strategy must be checked.
+7. **Native modules + installer** (Phase 10) — must unpack `.node` from asar.
+8. **Hotspot + mask alignment** — both layers are tied to the 2054 × 1601
+   render. If the image changes, re-check every `data-part` with the mockup
+   toggle and re-run the mask script. Keep both as generated/aligned layers.
+9. **Local controller assets** — `design/controller.png` and
+   `design/lightbar-mask.png` are gitignored; a fresh clone needs the render, and
+   the mask is regenerated with `design/make-lightbar-mask.ps1`. Inline the mask
+   as a data URL at build time; Chromium rejects `file://` CSS-mask fetches.
+
+## 12. Decisions (my calls, correct me)
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | Single `Dualsense` in Phase 1, swap service to `DualsenseManager` in Phase 9 | Less complexity now; swap is contained behind one module |
+| D2 | Main-process 60 Hz push with change detection, pause when hidden | Meets throttle rule without renderer load |
+| D3 | Custom state-based dock, no react-router | Five fixed bays; one less dependency |
+| D4 | Hand-drawn inline SVG icons, no icon package | Small set, consistent stroke, no dep |
+| D5 | Default accent = DualSense blue until Phase 4 ties it to the lightbar | Honest, and matches the eventual behaviour |
+| D6 | Bottom dock shows all five bays; unfinished ones show a "Phase N" placeholder | Product shape visible, nothing faked |
+| D7 | No test framework in Phase 1; introduce one when Phase 5 estimator logic arrives | Typecheck/build + hardware testing cover this phase |
+| D8 | Custom title bar with Windows overlay | Premium desktop feel |
+| D9 | Use the transparent PNG render + a separate hotspot SVG layer (same viewBox), not baked-in hit areas | Keeps the art and hit geometry independent; one alignment toggle validates both |
+| D10 | Battery ring colour comes from the level thresholds, not the lightbar accent | Power state stays readable even when the lightbar is red/rainbow |
+| D11 | Disconnected is an empty docking bay — no controller image, silhouette or hit layer | Keeps the empty state honest and removes a misleading pressable shape |
+| D12 | Recolour the lightbar with a generated alpha mask + `color` blend, not drawn strips; inline the mask as a data URL | Follows the actual render, replaces blue cleanly, and works around Chromium's blocked `file://` mask fetches |
+| D13 | `Full` below 99% is shown as `Full reported at N%` with the real level | The controller's own status nibble can disagree with its level; never imply 100% |
+| D14 | Dock is a flat, centred floating bar with equal-width items and one sliding indicator | Clearer hit targets, stable baselines, and a single unambiguous active state |
+| D15 | Controller canvas must fit inside the ring; HUD is sized as a percentage of the ring | Guarantees the ring never hides behind the controller and the HUD never crosses it at 1000×660 |

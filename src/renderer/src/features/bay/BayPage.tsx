@@ -1,0 +1,59 @@
+import type { ControllerSnapshot } from '../../../../shared/controller'
+import { ControllerGraphic } from '../../components/controller/ControllerGraphic'
+import { usePresence } from '../../lib/usePresence'
+import { ConnectionBeam } from './ConnectionBeam'
+import { PowerReadout } from './PowerReadout'
+import { ReactorRing } from './ReactorRing'
+import { TriggerHud } from './TriggerHud'
+
+export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
+  const connected = snapshot.connected
+  const charging = connected && snapshot.battery.charge === 'charging'
+  const controller = usePresence(connected)
+  const empty = usePresence(!connected)
+
+  return (
+    <>
+      <div className="ring-stack">
+        {empty.mounted && (
+          <div className={`scene-layer scene-empty ${empty.visible ? 'is-visible' : ''}`}>
+            <div className="dock-pad" aria-hidden="true" />
+            <div className="pairing pairing--center">
+              <p className="hud-label">Link procedure</p>
+              <div className="pairing-rule" aria-hidden="true" />
+              <h2>Awaiting link</h2>
+              <ol>
+                <li>
+                  <span className="step">01</span>
+                  <span>Connect a USB-C cable.</span>
+                </li>
+                <li>
+                  <span className="step">02</span>
+                  <span>
+                    Or hold <kbd>PS</kbd> + <kbd>Create</kbd> until the lightbar flashes twice.
+                  </span>
+                </li>
+              </ol>
+              <p className="waiting">
+                <span className="wait-dot" aria-hidden="true" /> Waiting for controller
+              </p>
+            </div>
+          </div>
+        )}
+
+        {controller.mounted && (
+          <div className={`scene-layer scene-connected ${controller.visible ? 'is-visible' : ''}`}>
+            <div className="controller-glow" aria-hidden="true" />
+            <div className="floor-shadow" aria-hidden="true" />
+            {connected && snapshot.transport && <ConnectionBeam transport={snapshot.transport} />}
+            <TriggerHud />
+            <ControllerGraphic />
+          </div>
+        )}
+
+        <ReactorRing level={connected ? snapshot.battery.level : null} charging={charging} />
+        <PowerReadout snapshot={snapshot} emptyLabel={connected ? undefined : 'No controller'} />
+      </div>
+    </>
+  )
+}

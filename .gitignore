@@ -1,0 +1,25 @@
+# Local controller artwork - not distributed
+design/controller.png
+
+# Generated from controller.png by design/make-lightbar-mask.ps1
+design/lightbar-mask.png
+
+# Generated local renderer assets
+src/renderer/src/assets/generated/
+
+# Dependencies
+node_modules/
+
+# Build output
+out/
+dist/
+release/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS junk
+.DS_Store
+Thumbs.db
