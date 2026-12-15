@@ -23,19 +23,20 @@ gets built early.
   state. Fixes: BT power-off left the Bay "connected at 0%"; the stale handle
   blocked a later USB reconnect. Verified on hardware across USB → off → BT →
   off → USB again.
-- Body colour is remembered for the session, so a second BT session (factory
-  info not re-read, reports `Unknown`) keeps the fill. Only the colour name is
-  kept; the serial is never read.
+- Body colour works over both transports: the White body fill shows over USB
+  and over Bluetooth, matching each other. A second BT session keeps the fill
+  (factory info is not re-read there). Only the colour name is kept; the serial
+  is never read.
 - Typecheck and production build pass. Committed on
   `feature/inline-svg-controller`; not pushed.
 
 **Untested**
-- Body colour over Bluetooth against a real BT session (the `Unknown` path is
-  handled and session-cached, but only exercised with a simulated link).
 - Hover/focus/press and reduced-motion visuals are implemented but not
   screenshot-verified.
 - 5 s silence window: a link that stalls longer than that during normal use
   would show as disconnected; not seen on hardware.
+- `Unknown` body colour from a first-ever Bluetooth session (no earlier USB
+  reading to reuse) — expected to show outlines only; not seen in practice.
 
 **Known issues**
 - **UI redesign owed before the next phase**: the whole UI is to be reworked
