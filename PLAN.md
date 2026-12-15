@@ -18,34 +18,51 @@ gets built early.
   connect/disconnect crossfade.
 - Controller shown as the inline prepared SVG (no PNG, mask or hotspot layer),
   filled from the controller's body colour (read in main, name only) with a
-  Core override, and a battery-driven lightbar. Committed on
+  Core override, and a battery-driven lightbar.
+- Link detection is now based on HID report recency, not the library's handle
+  state. Fixes: BT power-off left the Bay "connected at 0%"; the stale handle
+  blocked a later USB reconnect. Verified on hardware across USB → off → BT →
+  off → USB again.
+- Body colour is remembered for the session, so a second BT session (factory
+  info not re-read, reports `Unknown`) keeps the fill. Only the colour name is
+  kept; the serial is never read.
+- Typecheck and production build pass. Committed on
   `feature/inline-svg-controller`; not pushed.
-- Typecheck and production build pass.
 
 **Untested**
-- Live disconnect/reconnect with the controller physically off.
-- Bluetooth after the SVG pass: connection works, but the body colour over BT
-  has not been observed in the running app (factory info is firmware-gated and
-  may report `Unknown`, which correctly shows outlines only).
+- Body colour over Bluetooth against a real BT session (the `Unknown` path is
+  handled and session-cached, but only exercised with a simulated link).
 - Hover/focus/press and reduced-motion visuals are implemented but not
   screenshot-verified.
+- 5 s silence window: a link that stalls longer than that during normal use
+  would show as disconnected; not seen on hardware.
 
 **Known issues**
-- **Animations are temporary. Revisit them in Phase 2, after the SVG work. I
-  want a different style.**
+- **UI redesign owed before the next phase**: the whole UI is to be reworked
+  with new animations. The current motion is temporary and stays as is until
+  that redesign; do not start it yet.
 - The trigger HUD is idle until Phase 2; battery is 10% granularity; no
   history, tray or alerts yet.
 - The body fill covers closed shapes only; the outer silhouette (`border1`–`3`)
   stays outline-only because those paths are open. No artwork was added.
 - Lightbar colour is inferred from battery state (the real colour is not
   readable); display only, never written to the controller.
+- Session colour cache is single-controller (Phase 1); Phase 9 must key it per
+  controller when `DualsenseManager` lands.
+
+**Next step**
+1. Redesign the whole UI with a new animation language (design pass first, wait
+   for OK). Phase 1 functionality stays; only presentation changes.
+2. Then Phase 2 — live inputs.
 
 **Decisions**
 - Custom title bar; idle trigger HUD in Phase 1; ring colour from battery, not
   the lightbar; `Full` below 99% shown as reported, never 100%; serial never
   shown, logged or sent; flat floating dock with one sliding indicator;
   controller and HUD stay inside the ring at 1000×660 and 1200×780; body fill
-  from `controller.color` with a Core override; lightbar colour from battery.
+  from `controller.color` with a Core override; lightbar colour from battery;
+  link state from report recency (5 s silence = gone); keep the UI redesign
+  ahead of Phase 2.
 
 ---
 

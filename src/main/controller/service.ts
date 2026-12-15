@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import { ChargeStatus, Dualsense } from 'dualsense-ts'
+import { ChargeStatus, Dualsense, NodeHIDProvider } from 'dualsense-ts'
 import {
   CONTROLLER_CHANNELS,
   INITIAL_CONTROLLER_SNAPSHOT,
@@ -10,6 +10,17 @@ import { buildControllerSnapshot, snapshotKey } from './snapshot'
 const TICK_MS = 16
 const HEARTBEAT_MS = 1000
 const COLOR_POLL_MS = 1000
+// A controller switched off over Bluetooth can stay enumerated and just go
+// silent: no error, no disconnect event. Report recency is the only reliable
+// signal. A healthy link streams hundreds of reports a second.
+const LINK_STALE_MS = 5000
+// One stray report (e.g. a final buffered packet at unplug) must not count as
+// a link. Only adopt a connection after a continuous burst.
+const REPORT_BURST_GAP_MS = 250
+const CONNECT_CONFIRM_MS = 400
+// The library re-flushes its battery buffer on a 1 s timer, independent of
+// reports, so its "changes" are only real if a report arrived just before.
+const REPORT_GRACE_MS = 500
 
 export class ControllerService {
   private window: BrowserWindow | null = null
@@ -23,6 +34,13 @@ export class ControllerService {
   private batteryKnown = false
   private bodyColor: string | null = null
   private lastColorRead = 0
+  private lastReportAt = 0
+  private burstStartAt = 0
+  private lastReleaseAt = 0
+  // Last colour the controller reported this session. Factory info is often
+  // not re-read over Bluetooth, so a later session can report Unknown; reusing
+  // this value keeps the fill correct. Session-only, single controller (Phase 1).
+  private sessionColor: string | null = null
 
   private current: ControllerSnapshot = {
     ...INITIAL_CONTROLLER_SNAPSHOT,
@@ -60,28 +78,49 @@ export class ControllerService {
     try {
       const controller = new Dualsense()
       this.controller = controller
-      this.connected = Boolean(controller.connection.active)
-      this.wireless = this.connected ? controller.wireless : false
+      // Trust nothing until reports arrive: an enumerated handle that never
+      // sends data must not show as connected. reconcileLink() adopts it.
+      this.connected = false
+      this.wireless = false
+      this.lastReportAt = 0
+      this.burstStartAt = 0
       this.refresh()
 
+      // Every HID report proves the link is alive. Timestamp it here and use
+      // recency (not the handle) to decide whether the controller still is.
+      // Ignore the library's synthetic reset state (it calls onData with the
+      // default state on disconnect), which is not a report.
+      controller.hid.register(() => {
+        if (!controller.hid.provider.connected) return
+        const now = Date.now()
+        if (this.lastReportAt === 0 || now - this.lastReportAt > REPORT_BURST_GAP_MS) {
+          this.burstStartAt = now
+        }
+        this.lastReportAt = now
+      })
+
       controller.connection.on('change', ({ active }) => {
-        this.connected = active
-        this.wireless = active ? controller.wireless : false
+        // A live link is only adopted once reports actually arrive (see
+        // reconcileLink): the library's "connected" fires on an enumerated
+        // handle that may never send data.
         if (!active) {
+          const wasConnected = this.connected
+          this.connected = false
+          this.wireless = false
           this.level = null
           this.charge = null
           this.batteryKnown = false
           this.bodyColor = null
+          this.lastReportAt = 0
+          this.burstStartAt = 0
+          if (wasConnected) console.log('[controller] disconnected')
         }
         this.lastColorRead = 0
-        console.log(
-          `[controller] ${active ? 'connected' : 'disconnected'}` +
-            (active ? ` via ${controller.wireless ? 'Bluetooth' : 'USB'}` : '')
-        )
         this.refresh()
       })
 
       controller.battery.level.on('change', ({ state }) => {
+        if (!this.linkFresh()) return
         this.level = state
         this.charge = controller.battery.status.state
         this.batteryKnown = true
@@ -89,6 +128,7 @@ export class ControllerService {
       })
 
       controller.battery.status.on('change', ({ state }) => {
+        if (!this.linkFresh()) return
         this.charge = state
         this.level = controller.battery.level.state
         this.batteryKnown = true
@@ -122,10 +162,13 @@ export class ControllerService {
   private publish(): void {
     if (!this.window || this.window.isDestroyed()) return
 
-    // The library's status starts as Discharging and only emits a change when
-    // it differs. Once the first real level arrives, capture the current
-    // status too so "On battery" is not left as unknown.
-    if (!this.batteryKnown) this.syncBatteryFromController()
+    this.reconcileLink()
+
+    // Project the library's current battery state every tick rather than
+    // relying on change events alone: after a reconnect the library can keep
+    // the previous value and emit no change, leaving the UI stuck on
+    // "Reading battery…".
+    this.syncBatteryFromController()
     this.syncBodyColor()
 
     if (!this.window.isVisible() || this.window.isMinimized()) return
@@ -145,8 +188,88 @@ export class ControllerService {
     this.window.webContents.send(CONTROLLER_CHANNELS.state, snapshot)
   }
 
+  /** True while a report has arrived recently enough to trust battery data. */
+  private linkFresh(): boolean {
+    return this.connected && this.lastReportAt > 0 && Date.now() - this.lastReportAt < REPORT_GRACE_MS
+  }
+
+  /**
+   * Report recency is the source of truth for the link. The library's own
+   * "connected" fires on an enumerated handle and never on BT silence, so:
+   *  - adopt a link only after a continuous burst of reports (a stray packet
+   *    at unplug must not count);
+   *  - drop it after LINK_STALE_MS with no reports.
+   */
+  private reconcileLink(): void {
+    if (!this.controller) return
+
+    const now = Date.now()
+    const fresh = this.lastReportAt > 0 && now - this.lastReportAt < LINK_STALE_MS
+
+    if (fresh !== this.connected) {
+      if (fresh) {
+        // Guard against a single late report: require an ongoing burst.
+        if (now - this.burstStartAt < CONNECT_CONFIRM_MS) return
+        this.connected = true
+        this.wireless = this.controller.wireless
+        this.lastColorRead = 0
+        console.log(`[controller] connected via ${this.wireless ? 'Bluetooth' : 'USB'}`)
+      } else {
+        this.dropLink()
+      }
+      this.refresh()
+      return
+    }
+
+    // The library reopens the last-known handle on its own 200 ms loop. While
+    // the controller is off that handle can stay enumerated but silent, which
+    // would block a later USB connection. Release such a handle periodically
+    // so the next scan can find whichever transport the controller is on.
+    if (!this.connected && this.controller.hid.provider.connected) {
+      if (now - this.lastReleaseAt >= LINK_STALE_MS) this.releaseProvider()
+    }
+  }
+
+  /** Clear the app's link state and release the HID handle. */
+  private dropLink(): void {
+    this.connected = false
+    this.wireless = false
+    this.level = null
+    this.charge = null
+    this.batteryKnown = false
+    this.bodyColor = null
+    this.lastReportAt = 0
+    this.burstStartAt = 0
+    this.lastColorRead = 0
+    this.releaseProvider()
+    console.log('[controller] disconnected (link went silent)')
+  }
+
+  /**
+   * Release the HID handle and forget the remembered device path, so the
+   * library's own reconnect loop re-enumerates instead of reopening a dead
+   * handle (which would block a switch between Bluetooth and USB).
+   */
+  private releaseProvider(): void {
+    if (!this.controller) return
+    const provider = this.controller.hid.provider
+    if (provider instanceof NodeHIDProvider) {
+      provider.targetPath = undefined
+      provider.targetSerial = undefined
+    }
+    try {
+      provider.disconnect()
+    } catch (error) {
+      console.error('[controller] provider release failed', error)
+    }
+    this.lastReleaseAt = Date.now()
+  }
+
   private syncBatteryFromController(): void {
     if (!this.controller || !this.connected) return
+    // Only trust values while reports are actually flowing; the 1 s library
+    // flush can otherwise publish a stale reset (0) after the link goes quiet.
+    if (!this.linkFresh()) return
 
     const level = this.controller.battery.level.state
     const status = this.controller.battery.status.state
@@ -154,6 +277,7 @@ export class ControllerService {
     // 0 is also the library's pre-report default. Wait for a positive level,
     // or a non-default charging/full status, before declaring the data known.
     if (level > 0 || status === ChargeStatus.Charging || status === ChargeStatus.Full) {
+      if (level === this.level && status === this.charge && this.batteryKnown) return
       this.level = level
       this.charge = status
       this.batteryKnown = true
@@ -163,8 +287,9 @@ export class ControllerService {
 
   /**
    * Reads only the controller's body colour name. Factory info arrives late and
-   * may stay Unknown (it is firmware-gated, especially over Bluetooth), so this
-   * is polled at most once a second rather than subscribed.
+   * may stay Unknown — it is firmware-gated and commonly not re-read over
+   * Bluetooth — so this polls at most once a second and remembers what it has
+   * already learned this session.
    */
   private syncBodyColor(): void {
     if (!this.controller || !this.connected) return
@@ -178,7 +303,14 @@ export class ControllerService {
       const value = this.controller.color
       color = typeof value === 'string' && value.length > 0 && value !== 'Unknown' ? value : null
     } catch {
-      return
+      color = null
+    }
+
+    if (color) {
+      this.sessionColor = color
+    } else {
+      // Unknown over Bluetooth: reuse the colour read earlier this session.
+      color = this.sessionColor
     }
 
     if (color !== this.bodyColor) {
