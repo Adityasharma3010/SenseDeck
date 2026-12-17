@@ -1473,17 +1473,52 @@ kbd {
 .energy-blade {
   --blade-max: calc(var(--ring-size) * 0.68);
   --hilt-h: 92px;
+  --blade-canvas-h: calc(var(--ring-size) * 0.97142857);
   --blade-color: #2d7dff;
+  --blade-light-color: #2d7dff;
   --fill: 0;
   position: absolute;
   top: calc(var(--ring-size) / 2);
   right: calc(100% + 2.4cqw + clamp(150px, 16cqw, 210px) + 1.2cqw);
   width: 80px;
   height: calc(var(--blade-max) + var(--hilt-h));
-  transform: translateY(-50%);
+  margin-top: calc((var(--blade-max) + var(--hilt-h)) / -2);
+  pointer-events: none;
+}
+
+/* CSS fallback is the only renderer that needs its own stacking context. */
+.energy-blade[data-renderer='css'] {
   z-index: 4;
   isolation: isolate;
+}
+
+.energy-blade[data-renderer='css'] .blade-floor-glow,
+.energy-blade[data-renderer='css'] .blade-panel-wash {
+  z-index: 0;
+}
+
+/* Background layer: left part of the stage, full stage height, below UI. */
+.blade-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   pointer-events: none;
+}
+
+.blade-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 38%;
+  height: 100%;
+  display: block;
+  background: transparent;
+  mix-blend-mode: plus-lighter;
+  pointer-events: none;
+}
+
+.blade-canvas[data-hidden='true'] {
+  visibility: hidden;
 }
 
 .energy-blade[data-lit='false'] .blade-floor-glow,
@@ -1493,6 +1528,7 @@ kbd {
 
 /* cast light: floor glow and faint wash on the nearest (Link) panel */
 .blade-floor-glow {
+  z-index: 4;
   position: absolute;
   left: 50%;
   bottom: -28px;
@@ -1502,8 +1538,8 @@ kbd {
   border-radius: 50%;
   background: radial-gradient(
     ellipse at center,
-    color-mix(in srgb, var(--blade-color) 55%, transparent) 0%,
-    color-mix(in srgb, var(--blade-color) 22%, transparent) 40%,
+    color-mix(in srgb, var(--blade-light-color) 55%, transparent) 0%,
+    color-mix(in srgb, var(--blade-light-color) 22%, transparent) 40%,
     transparent 72%
   );
   opacity: calc(0.12 + var(--fill) * 0.62);
@@ -1512,6 +1548,7 @@ kbd {
 }
 
 .blade-panel-wash {
+  z-index: 4;
   position: absolute;
   right: -44px;
   top: 18%;
@@ -1519,8 +1556,8 @@ kbd {
   height: 64%;
   background: radial-gradient(
     ellipse at left center,
-    color-mix(in srgb, var(--blade-color) 24%, transparent) 0%,
-    color-mix(in srgb, var(--blade-color) 9%, transparent) 45%,
+    color-mix(in srgb, var(--blade-light-color) 24%, transparent) 0%,
+    color-mix(in srgb, var(--blade-light-color) 9%, transparent) 45%,
     transparent 72%
   );
   opacity: calc(0.2 + var(--fill) * 0.8);

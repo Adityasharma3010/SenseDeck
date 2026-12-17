@@ -72,8 +72,32 @@ gets built early.
 - Cinematic motion, stage 2 — not started: `pulsePart(partId)` for Phase 2
   button presses, page-change light-streak wipe, and the idle layer (GSAP
   float, ring scanning light, ambient drifting particles, mouse parallax).
-- Planned next after stage 2: the energy blade and sound.
-- Stage 1 committed on `feat/cinematic-motion`; not pushed.
+- Energy blade (WebGL) and sound — done and tested. Presentation only:
+  snapshot, connection, battery, lightbar, IPC and timing logic untouched.
+  - Blade is a WebGL canvas ported from `design/energy-blade-mockup.html`
+    (same shader maths/constants): white-hot core, coloured glow, haze,
+    streaming, procedural chrome hilt, plus existing flash/extend ignite,
+    retract/fade, smoothed 10% length steps and threshold colours. Sound is
+    the synthesised Web Audio engine (commit 5f483f6).
+  - Low-battery bleed: red climbs the blade at 0.26 progress/s from the hilt,
+    drains at 0.8/s when above 20% or charging, with ragged front, red
+    heartbeat, cracked core and unstable edge once complete. Dev override
+    drives the same states. Reduced motion jumps to the final state.
+  - Canvas is a transparent background layer (left 38% of the stage, full
+    height) below ring/panels/readout/dock/dev pill, with a shader edge
+    window so glow/alpha reaches 0 before every canvas edge; premultiplied
+    output, alpha from brightest channel, additive (`plus-lighter`). No
+    constant background tint. Scene wash and floor glow stay on the blade's
+    base colour (blue/amber/orange), never red.
+  - DPR capped at 2; renders only while Bay is mounted/visible; pauses while
+    hidden; lower FX tiers disable haze/streaming via uniforms; WebGL loss or
+    unavailability falls back to the old CSS blade (kept only for fallback).
+  - Checked at 1200×780 in dev build (100% blue, 50% amber, 20% mid-bleed,
+    10% full red) vs the mockup; typecheck and production build pass.
+- Planned next after stage 2: cinematic motion stage 2 items still pending;
+  the energy blade and sound are now done.
+- Stage 1 and energy blade work committed on `feat/cinematic-motion`; not
+  pushed.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
@@ -88,9 +112,9 @@ gets built early.
   practice.
 
 **Known issues**
-- **UI redesign in progress**: cinematic motion stage 1 is done; stage 2 is
-  not started. Page transitions and the idle float are still the old CSS ones
-  until stage 2, and the energy blade plus sound follow.
+- **UI redesign in progress**: cinematic motion stage 1 and the energy blade
+  plus sound are done; stage 2 is not started. Page transitions and the idle
+  float are still the old CSS ones until stage 2.
 - The trigger HUD is idle until Phase 2; battery is 10% granularity; no
   history, tray or alerts yet.
 - Lightbar colour is inferred from battery state (the real colour is not
@@ -99,9 +123,9 @@ gets built early.
   controller when `DualsenseManager` lands.
 
 **Next step**
-1. Cinematic motion stage 2 (`pulsePart`, page-change wipe, idle layer), then
-   the energy blade and sound. Wait for OK before each stage. Phase 1
-   functionality stays; only presentation changes.
+1. Cinematic motion stage 2 (`pulsePart`, page-change wipe, idle layer).
+   Wait for OK before each stage. Phase 1 functionality stays; only
+   presentation changes.
 2. Then Phase 2 — live inputs.
 
 **Decisions**

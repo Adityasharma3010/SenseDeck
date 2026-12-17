@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import { ControllerGraphic } from '../../components/controller/ControllerGraphic'
 import { usePresence } from '../../lib/usePresence'
@@ -13,9 +14,11 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const charging = connected && snapshot.battery.charge === 'charging'
   const controller = usePresence(connected, 1100)
   const empty = usePresence(!connected)
+  const [canvasHost, setCanvasHost] = useState<HTMLDivElement | null>(null)
 
   return (
     <>
+      <div className="blade-backdrop" ref={setCanvasHost} aria-hidden="true" />
       <div className="ring-stack">
         {empty.mounted && (
           <div className={`scene-layer scene-empty ${empty.visible ? 'is-visible' : ''}`}>
@@ -55,7 +58,7 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
         <ReactorRing level={connected ? snapshot.battery.level : null} charging={charging} />
         <PowerReadout snapshot={snapshot} emptyLabel={connected ? undefined : 'No controller'} />
         <BayTelemetry snapshot={snapshot} />
-        <EnergyBlade snapshot={snapshot} />
+        <EnergyBlade snapshot={snapshot} canvasHost={canvasHost} />
       </div>
     </>
   )
