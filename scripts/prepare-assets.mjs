@@ -23,15 +23,18 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const colorsRoot = join(root, 'design', 'colors')
 const outRoot = join(root, 'src', 'renderer', 'src', 'assets', 'generated', 'colors')
 
+// Installed colourways. `design/colors/limited-edition` stays tracked on disk
+// but is deliberately skipped: its 22 artworks are not prepared or bundled.
+// Add it back here (and its entries are already in META) to re-enable it.
 const GROUPS = [
   { key: 'standard', label: 'Standard' },
-  { key: 'limited-edition', label: 'Limited Edition' },
   { key: 'dualsense-edge', label: 'DualSense Edge' }
 ]
 
 // Display name and the `dualsense-ts` DualsenseColor name each file answers to,
 // when one exists. `null` = manual selection only (the library never reports
 // it, e.g. Edge hardware, or editions the library has no name for).
+// Limited-edition entries are kept for when that group is re-enabled.
 const META = {
   'standard/01-white': ['White', 'White'],
   'standard/02-midnight-black': ['Midnight Black', 'Midnight Black'],

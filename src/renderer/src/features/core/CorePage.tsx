@@ -24,13 +24,17 @@ export function CorePage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const auto = resolveArt('auto', liveName)
   const shown = resolveArt(choice, liveName)
 
-  const state = !snapshot.connected
+  const base = !snapshot.connected
     ? 'No controller connected'
     : liveName
       ? liveArt
         ? `Controller reports ${liveName}`
-        : `Controller reports ${liveName} — no artwork; showing White`
-      : 'Controller colour unknown — showing White'
+        : `Controller reports ${liveName} (not supported)`
+      : 'Controller colour unknown'
+
+  const state = snapshot.connected && !liveArt
+    ? `${base} — showing ${shown.entry.name}`
+    : base
 
   const option = (id: ControllerArtChoice, label: string, swatch: string | null) => (
     <button
@@ -85,8 +89,8 @@ export function CorePage({ snapshot }: { snapshot: ControllerSnapshot }) {
         </div>
         <p className="settings-copy">
           The controller drawn in the Bay. Auto follows the colour the controller reports; you can
-          also pick any colourway by hand. Only the colour name crosses IPC — the serial number is
-          never read.
+          also pick a standard colourway by hand. Limited Edition artwork is kept on disk but not
+          installed. Only the colour name crosses IPC — the serial number is never read.
         </p>
 
         <div className="color-group">

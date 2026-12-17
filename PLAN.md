@@ -16,11 +16,12 @@ gets built early.
 - Live USB/BT connection, real battery percentage, 10-segment threshold ring,
   charging sweep, `Full reported at N%` rule, empty docking bay and
   connect/disconnect crossfade.
-- Controller shown as one of 38 pre-coloured inline SVGs (no PNG, mask,
-  hotspot or body-fill layer). The reported colour (read in main, name only)
-  picks the matching artwork; Core can override it, grouped by Standard /
-  Limited / Edge. Unknown colours fall back to White and say so. Only the
-  selected artwork is loaded, as its own lazy chunk.
+- Controller shown as one of 16 installed pre-coloured inline SVGs (no PNG,
+  mask, hotspot or body-fill layer). The reported colour (read in main, name
+  only) picks the matching standard artwork; Core can override it, grouped by
+  Standard / Edge. The 22 Limited Edition files stay tracked but are not
+  installed; their colour names and anything unknown fall back to White, and
+  Core says so. Only the selected artwork is loaded, as its own lazy chunk.
 - Link detection is now based on HID report recency, not the library's handle
   state. Fixes: BT power-off left the Bay "connected at 0%"; the stale handle
   blocked a later USB reconnect. Verified on hardware across USB → off → BT →
@@ -269,7 +270,8 @@ src/
       lib/                   controller store/hooks, body colour + lightbar rules
       styles/index.css       Tailwind + design tokens
 design/
-  colors/                    38 colourway SVGs + preview index (tracked)
+  colors/                    38 SVGs tracked: 16 installed (13 Standard +
+                             3 Edge), 22 Limited kept but not prepared
   my-controller.svg          first single-colour artwork (kept, unused)
   controller.svg             its prepared form (kept, unused)
   hangar-mockup.html         static design reference
@@ -331,24 +333,30 @@ focus-visible draws a clear ring, and press gives a small scale response. All
 five exist from day one; unfinished scenes show an honest "Phase N" placeholder
 inside the stage.
 
-**Controller.** The controller is one of 38 pre-coloured inline SVGs in
-`design/colors/` (Standard 13, Limited Edition 22, DualSense Edge 3).
+**Controller.** The controller is one of 16 installed pre-coloured inline SVGs
+in `design/colors/` (Standard 13, DualSense Edge 3). The 22 Limited Edition
+files stay tracked in `design/colors/limited-edition` but `prepare-assets.mjs`
+skips that folder; re-enabling it is adding the group back to its `GROUPS`
+list (the name table already covers them).
 `scripts/prepare-assets.mjs` keeps the part ids stable (`r2/l2/r1/l1`,
 `dpad-*`, `create/options`, `touchpad`, `triangle/circle/cross/square`, `ps`,
 `mute`, `left-stick/right-stick`, `speaker`, `lightbar-left/lightbar-right`),
 scopes one generated rule to `.ds-controller`, and exposes the two lightbar
 paths to `--lightbar`. The artwork keeps its own colours: there is no body
 fill, body ink or central patch. The script fails if a core id is missing, so
-new artwork cannot silently lose a part handle. Two 30th Anniversary files
-expose the classic PS mark as `ps` after preparation.
+new artwork cannot silently lose a part handle. The Edge 30th Anniversary file
+exposes the classic PS mark as `ps` after preparation.
 
-Main sends only the controller colour name. The UI maps it to a file (all 24
-`DualsenseColor` names have one; `Ghost of Yotei` maps to the Gold file and the
-Black file is manual-only). Unknown or unmapped → White, and Core says so.
-Core lets any of the 38 be picked by hand, grouped by Standard / Limited /
-Edge; the choice is persisted in `localStorage` and old stored colour names are
-migrated. Only the selected file loads — each artwork is its own lazy chunk.
-The body-colour choice no longer controls a fill; it picks the artwork.
+Main sends only the controller colour name. The UI maps the 13 standard
+`DualsenseColor` names to files. The other 11 known names — 30th Anniversary,
+God of War Ragnarok, Spider-Man 2, Astro Bot, Fortnite, The Last of Us, Icon
+Blue Limited Edition, Genshin Impact, Monster Hunter Wilds, Ghost of Yotei,
+Astro Bot Joyful Edition — and anything unknown fall back to White, and Core
+says so. Core lets any of the 16 installed artworks be picked by hand, grouped
+by Standard / Edge; the choice is persisted in `localStorage`, old stored
+colour names are migrated, and a stored choice for a removed Limited Edition
+resolves to Auto. Only the selected file loads — each artwork is its own lazy
+chunk. The body-colour choice no longer controls a fill; it picks the artwork.
 
 There is no separate hotspot layer and no PNG render; the SVG is the single
 artwork source. On connect the controller fades in over ~450 ms; there is no
@@ -637,6 +645,6 @@ machine; code-signing decision left to you.
 | D13 | `Full` below 99% is shown as `Full reported at N%` with the real level | The controller's own status nibble can disagree with its level; never imply 100% |
 | D14 | Dock is a flat, centred floating bar with equal-width items and one sliding indicator | Clearer hit targets, stable baselines, and a single unambiguous active state |
 | D15 | Controller canvas must fit inside the ring; HUD is sized as a percentage of the ring | Guarantees the ring never hides behind the controller and the HUD never crosses it at 1000×660 |
-| D16 | Inline the owner's 38 pre-coloured SVGs, one per colourway, prepared by script; Auto from `controller.color`, manual in Core, only the selected file loaded | Artwork is honest per colour, drops the body-fill patch and `border1` slab, and lazy chunks keep the bundle small |
+| D16 | Inline the owner's pre-coloured SVGs (13 Standard + 3 Edge installed; 22 Limited Edition kept but not prepared); Auto from `controller.color`, manual in Core, only the selected file loaded | Artwork is honest per colour, drops the body-fill patch and `border1` slab, and lazy chunks keep the bundle small; dropping the Limited group keeps the picker focused without deleting the artwork |
 | D17 | Lightbar colour inferred from battery state for display only, never written to the controller | The real colour cannot be read; display-only keeps the app honest and firmware untouched |
 | D18 | Body colour crosses IPC as its name only; the serial is never read | The colour is the only thing the UI needs, and the serial stays private |
