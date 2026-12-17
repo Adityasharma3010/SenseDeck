@@ -42,6 +42,9 @@ gets built early.
   minimum is 1000 px), and keep `No link` / `--` placeholders when disconnected.
   Checked by eye in that disconnected state at 1000×660, 1200×780 and
   1920×1080, with both panels clear of the ring.
+- Disconnected Bay: the link steps sit as one centred block on the ring's
+  axis, balanced between the ring top and the dock-pad ellipse; checked at
+  1000×660, 1200×780 and 1920×1080.
 - Typecheck and production build pass. Committed on
   `feature/inline-svg-controller`; not pushed.
 
