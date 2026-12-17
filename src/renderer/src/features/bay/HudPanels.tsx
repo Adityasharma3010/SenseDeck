@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { ChargeState, ControllerSnapshot } from '../../../../shared/controller'
 import { batteryPercent, transportLabel } from '../../lib/battery'
+import { ScrambleValue } from '../motion/ScrambleValue'
 
 const CHARGE_LABEL: Record<ChargeState, string> = {
   charging: 'Charging',
@@ -75,7 +76,7 @@ function HudPanel({
   )
 }
 
-function HudRow({ label, value }: { label: string; value: string }) {
+function HudRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="hud-row">
       <dt>{label}</dt>
@@ -101,7 +102,15 @@ function LinkPanel({ snapshot }: { snapshot: ControllerSnapshot }) {
       />
       <HudRow
         label="Reports"
-        value={snapshot.reportRate === null ? '--' : `${snapshot.reportRate}/s`}
+        value={
+          snapshot.reportRate === null ? (
+            '--'
+          ) : (
+            <>
+              <ScrambleValue value={snapshot.reportRate} scramble={false} duration={0.45} />/s
+            </>
+          )
+        }
       />
     </HudPanel>
   )
@@ -125,7 +134,18 @@ function PowerPanel({ snapshot }: { snapshot: ControllerSnapshot }) {
   return (
     <HudPanel index="02" title="Power" live={connected}>
       <HudRow label="Charge" value={charge} />
-      <HudRow label="Level" value={percent === null ? '--' : `${percent}%`} />
+      <HudRow
+        label="Level"
+        value={
+          percent === null ? (
+            '--'
+          ) : (
+            <>
+              <ScrambleValue value={percent} scramble={false} />%
+            </>
+          )
+        }
+      />
       <HudRow
         label="Full reported at"
         value={

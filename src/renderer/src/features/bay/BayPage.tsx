@@ -10,7 +10,7 @@ import { TriggerHud } from './TriggerHud'
 export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const connected = snapshot.connected
   const charging = connected && snapshot.battery.charge === 'charging'
-  const controller = usePresence(connected)
+  const controller = usePresence(connected, 1100)
   const empty = usePresence(!connected)
 
   return (

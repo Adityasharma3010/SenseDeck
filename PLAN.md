@@ -45,8 +45,35 @@ gets built early.
 - Disconnected Bay: the link steps sit as one centred block on the ring's
   axis, balanced between the ring top and the dock-pad ellipse; checked at
   1000×660, 1200×780 and 1920×1080.
-- Typecheck and production build pass. Committed on
-  `feature/inline-svg-controller`; not pushed.
+- Cinematic motion, stage 1 — done and tested (GSAP timelines + one full-window
+  2D canvas effects layer; no Lenis, no other new dependency). Presentation
+  only: snapshot, connection, battery, lightbar and IPC logic untouched.
+  - Boot intro (~3.5 s, once per app launch, any key or click skips): black →
+    hyperspace streaks → white flash → ring draws segment by segment with
+    sparks → floor grid sweeps on → controller rises through light and settles
+    with a shockwave; side panels slide in. Dev replay via `Ctrl+Shift+B` or
+    the dev pill button.
+  - Connect: pulse ring, particle burst, battery ring sweeps up to its level
+    with a trailing glow, percentage counts up with a digit scramble, side
+    panels count up.
+  - Disconnect: ring drains down, controller glitches and fades, sparks fall
+    into the empty bay, side panels dim.
+  - FPS quality fallback fixed: the first second after launch and after
+    hidden→visible is ignored, a step down needs ~1.5 s sustained below 45 fps
+    (EMA-smoothed, so single frame spikes do not count), and the tier steps
+    back up after ~3 s at 58+ fps. Dev builds log each tier change (frame time,
+    slowest frame, window length, activity, launch/resume timing) and the dev
+    pill shows fps, tier and last change. A normal 60 fps run ends the intro at
+    tier 1 with no tier logs.
+  - Reduced motion uses simple fades and hides the canvas; animations and
+    canvas pause while the window is hidden. Checked with typecheck, production
+    build, and headless renderer runs (boot, connect, disconnect, replay, no
+    console errors).
+- Cinematic motion, stage 2 — not started: `pulsePart(partId)` for Phase 2
+  button presses, page-change light-streak wipe, and the idle layer (GSAP
+  float, ring scanning light, ambient drifting particles, mouse parallax).
+- Planned next after stage 2: the energy blade and sound.
+- Stage 1 committed on `feat/cinematic-motion`; not pushed.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
@@ -61,9 +88,9 @@ gets built early.
   practice.
 
 **Known issues**
-- **UI redesign owed before the next phase**: the whole UI is to be reworked
-  with new animations. The current motion is temporary and stays as is until
-  that redesign; do not start it yet.
+- **UI redesign in progress**: cinematic motion stage 1 is done; stage 2 is
+  not started. Page transitions and the idle float are still the old CSS ones
+  until stage 2, and the energy blade plus sound follow.
 - The trigger HUD is idle until Phase 2; battery is 10% granularity; no
   history, tray or alerts yet.
 - Lightbar colour is inferred from battery state (the real colour is not
@@ -72,8 +99,9 @@ gets built early.
   controller when `DualsenseManager` lands.
 
 **Next step**
-1. Redesign the whole UI with a new animation language (design pass first, wait
-   for OK). Phase 1 functionality stays; only presentation changes.
+1. Cinematic motion stage 2 (`pulsePart`, page-change wipe, idle layer), then
+   the energy blade and sound. Wait for OK before each stage. Phase 1
+   functionality stays; only presentation changes.
 2. Then Phase 2 — live inputs.
 
 **Decisions**

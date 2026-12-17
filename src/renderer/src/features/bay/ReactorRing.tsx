@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { powerTheme } from '../../lib/battery'
 
 const SEGMENTS = [
@@ -20,8 +20,27 @@ interface ReactorRingProps {
 }
 
 export function ReactorRing({ level, charging }: ReactorRingProps) {
-  const theme = powerTheme(level)
-  const units = level === null ? 0 : Math.max(0, Math.min(10, level * 10))
+  // Presentation only: hold the last level briefly so the disconnect timeline
+  // can drain the lit segments instead of them vanishing in one frame.
+  const [drainLevel, setDrainLevel] = useState<number | null>(null)
+  const previousLevel = useRef<number | null>(level)
+
+  useEffect(() => {
+    const previous = previousLevel.current
+    previousLevel.current = level
+
+    if (level === null && previous !== null) {
+      setDrainLevel(previous)
+      const timer = window.setTimeout(() => setDrainLevel(null), 900)
+      return () => window.clearTimeout(timer)
+    }
+
+    if (level !== null) setDrainLevel(null)
+  }, [level])
+
+  const shownLevel = level ?? drainLevel
+  const theme = powerTheme(shownLevel)
+  const units = shownLevel === null ? 0 : Math.max(0, Math.min(10, shownLevel * 10))
   const full = Math.floor(units + 1e-6)
   const partial = units - full
   const style = {
@@ -34,8 +53,8 @@ export function ReactorRing({ level, charging }: ReactorRingProps) {
       <circle className="ring-inner" cx="300" cy="300" r="246" />
       <circle className="ring-ticks" cx="300" cy="300" r="288" />
       {SEGMENTS.map((path, index) => {
-        const isFull = level !== null && index < full
-        const isPartial = level !== null && index === full && partial > 0.015
+        const isFull = shownLevel !== null && index < full
+        const isPartial = shownLevel !== null && index === full && partial > 0.015
         return (
           <path
             key={path}

@@ -1,0 +1,95 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode
+} from 'react'
+import gsap from 'gsap'
+import { EffectsLayer } from './effectsCanvas'
+import { FxCanvas } from './FxCanvas'
+import { DevFxBadge } from './DevFxBadge'
+
+interface MotionContextValue {
+  fx: EffectsLayer
+  reducedMotion: boolean
+  /** 0 = initial launch; every bump replays the boot intro (dev testing). */
+  bootToken: number
+  replayBoot: () => void
+}
+
+const MotionContext = createContext<MotionContextValue | null>(null)
+
+export function useMotion(): MotionContextValue {
+  const value = useContext(MotionContext)
+  if (!value) throw new Error('useMotion must be used inside MotionProvider')
+  return value
+}
+
+const REDUCED_QUERY = '(prefers-reduced-motion: reduce)'
+
+export function MotionProvider({ children }: { children: ReactNode }) {
+  const [engine] = useState(() => new EffectsLayer())
+  const [reducedMotion, setReducedMotion] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(REDUCED_QUERY).matches
+  )
+  const [bootToken, setBootToken] = useState(0)
+
+  const replayBoot = useCallback(() => setBootToken((token) => token + 1), [])
+
+  useEffect(() => {
+    engine.setReduced(reducedMotion)
+  }, [engine, reducedMotion])
+
+  useEffect(() => {
+    const query = window.matchMedia(REDUCED_QUERY)
+    const onChange = (): void => setReducedMotion(query.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    const apply = (): void => {
+      const hidden = document.hidden
+      engine.setPaused(hidden)
+
+      // GSAP keeps its own ticker; pause every timeline with the window.
+      if (hidden) gsap.globalTimeline.pause()
+      else gsap.globalTimeline.resume()
+    }
+
+    document.addEventListener('visibilitychange', apply)
+    apply()
+
+    return () => document.removeEventListener('visibilitychange', apply)
+  }, [engine])
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.ctrlKey && event.shiftKey && event.code === 'KeyB') {
+        event.preventDefault()
+        replayBoot()
+      }
+    }
+
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [replayBoot])
+
+  const value = useMemo(
+    () => ({ fx: engine, reducedMotion, bootToken, replayBoot }),
+    [engine, reducedMotion, bootToken, replayBoot]
+  )
+
+  return (
+    <MotionContext.Provider value={value}>
+      {children}
+      <FxCanvas engine={engine} />
+      {import.meta.env.DEV && <DevFxBadge engine={engine} onReplay={replayBoot} />}
+    </MotionContext.Provider>
+  )
+}

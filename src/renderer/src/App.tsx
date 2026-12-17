@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { HangarShell } from './app/HangarShell'
 import type { PageId } from './app/pages'
 import { useControllerSnapshot } from './lib/controllerStore'
+import { MotionProvider } from './features/motion/MotionProvider'
+import { MotionDirector } from './features/motion/MotionDirector'
+import { BootLayer } from './features/motion/BootLayer'
 
 export function App() {
   const snapshot = useControllerSnapshot()
@@ -29,11 +32,15 @@ export function App() {
   }, [])
 
   return (
-    <HangarShell
-      pageId={pageId}
-      previousPageId={previousPageId}
-      onPageChange={changePage}
-      snapshot={snapshot}
-    />
+    <MotionProvider>
+      <HangarShell
+        pageId={pageId}
+        previousPageId={previousPageId}
+        onPageChange={changePage}
+        snapshot={snapshot}
+      />
+      <MotionDirector snapshot={snapshot} />
+      <BootLayer />
+    </MotionProvider>
   )
 }

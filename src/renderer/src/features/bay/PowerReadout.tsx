@@ -4,6 +4,7 @@ import {
   batteryPercent,
   powerTheme
 } from '../../lib/battery'
+import { ScrambleValue } from '../motion/ScrambleValue'
 
 interface PowerReadoutProps {
   snapshot: ControllerSnapshot
@@ -21,7 +22,7 @@ export function PowerReadout({ snapshot, emptyLabel }: PowerReadoutProps) {
     <div className="power-readout" aria-live="polite">
       <div className="power-label">Reactor</div>
       <div className="power-value" style={{ color: percent === null ? undefined : '#f4f8ff' }}>
-        {percent === null ? '—' : percent}
+        {percent === null ? '—' : <ScrambleValue value={percent} />}
         {percent !== null && <span className="unit">%</span>}
       </div>
       <div className="power-meta" style={{ ['--power' as string]: theme.color }} title={copy.explanation}>
