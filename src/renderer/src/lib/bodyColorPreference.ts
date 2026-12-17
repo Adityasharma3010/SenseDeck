@@ -1,32 +1,40 @@
 import { useSyncExternalStore } from 'react'
-import type { ControllerSnapshot } from '../../../shared/controller'
+import { artIdForColorName, isArtId } from './controllerArt'
 
 /**
- * Body colour choice for the controller fill.
- *   'auto'  → follow the connected controller's colour
- *   'none'  → no fill, outlines only
- *   <name>  → a DualsenseColor name, overriding the live value
+ * Controller artwork choice for the Bay.
+ *   'auto'  → follow the connected controller's reported colour
+ *   <id>    → a prepared artwork id from the generated manifest
+ *
+ * Persisted under the original key. Old stored values are migrated on read:
+ * a DualsenseColor name (e.g. "Cosmic Red") becomes its artwork id, and the
+ * removed "none" choice becomes "auto".
  */
-export type BodyColorChoice = 'auto' | 'none' | string
+export type ControllerArtChoice = 'auto' | string
 
 const STORAGE_KEY = 'sensedeck.bodyColor'
-const DEFAULT_CHOICE: BodyColorChoice = 'auto'
+const DEFAULT_CHOICE: ControllerArtChoice = 'auto'
 
-let current: BodyColorChoice | null = null
+let current: ControllerArtChoice | null = null
 const listeners = new Set<() => void>()
 
-function read(): BodyColorChoice {
+function normalize(stored: string | null): ControllerArtChoice {
+  if (!stored || stored === 'auto' || stored === 'none') return DEFAULT_CHOICE
+  if (isArtId(stored)) return stored
+  return artIdForColorName(stored) ?? DEFAULT_CHOICE
+}
+
+function read(): ControllerArtChoice {
   if (current !== null) return current
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
-    current = stored && stored.length > 0 ? stored : DEFAULT_CHOICE
+    current = normalize(window.localStorage.getItem(STORAGE_KEY))
   } catch {
     current = DEFAULT_CHOICE
   }
   return current
 }
 
-function write(next: BodyColorChoice): void {
+function write(next: ControllerArtChoice): void {
   current = next
   try {
     if (next === DEFAULT_CHOICE) window.localStorage.removeItem(STORAGE_KEY)
@@ -43,22 +51,10 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function useBodyColorChoice(): [BodyColorChoice, (next: BodyColorChoice) => void] {
+export function useControllerArtChoice(): [
+  ControllerArtChoice,
+  (next: ControllerArtChoice) => void
+] {
   const choice = useSyncExternalStore(subscribe, read, () => DEFAULT_CHOICE)
   return [choice, write]
-}
-
-/**
- * Resolves the override against the live snapshot:
- *   'auto' → the controller's colour (or null)
- *   'none' → null (outlines only)
- *   name   → that colour, regardless of what is connected
- */
-export function effectiveBodyColor(
-  choice: BodyColorChoice,
-  live: ControllerSnapshot['bodyColor']
-): string | null {
-  if (choice === 'auto') return live
-  if (choice === 'none') return null
-  return choice
 }

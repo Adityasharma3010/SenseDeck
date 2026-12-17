@@ -1,40 +1,75 @@
+import type { KeyboardEvent } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
-import { BODY_COLORS, bodyFill } from '../../lib/bodyColor'
 import {
-  effectiveBodyColor,
-  useBodyColorChoice,
-  type BodyColorChoice
+  ART_ENTRIES,
+  ART_GROUPS,
+  artIdForColorName,
+  resolveArt
+} from '../../lib/controllerArt'
+import {
+  useControllerArtChoice,
+  type ControllerArtChoice
 } from '../../lib/bodyColorPreference'
 
 /**
- * Settings surface (Core). Phase 1 only exposes the display preference for the
- * controller body fill; the rest of the phase-9 content stays a placeholder.
+ * Settings surface (Core). Phase 1 exposes the controller artwork choice: Auto
+ * follows the colour the controller reports, or any of the 38 prepared
+ * colourways can be picked manually. The rest of the phase-9 content stays a
+ * placeholder.
  */
 export function CorePage({ snapshot }: { snapshot: ControllerSnapshot }) {
-  const [choice, setChoice] = useBodyColorChoice()
+  const [choice, setChoice] = useControllerArtChoice()
   const liveName = snapshot.bodyColor
-  const liveFill = bodyFill(liveName)
-  const effective = effectiveBodyColor(choice, liveName)
-  const effectiveFill = bodyFill(effective)
+  const liveArt = artIdForColorName(liveName)
+  const auto = resolveArt('auto', liveName)
+  const shown = resolveArt(choice, liveName)
 
-  const option = (value: BodyColorChoice, label: string, fill: string | null) => (
+  const state = !snapshot.connected
+    ? 'No controller connected'
+    : liveName
+      ? liveArt
+        ? `Controller reports ${liveName}`
+        : `Controller reports ${liveName} — no artwork; showing White`
+      : 'Controller colour unknown — showing White'
+
+  const option = (id: ControllerArtChoice, label: string, swatch: string | null) => (
     <button
-      key={value}
+      key={id}
       type="button"
-      className={`color-option ${choice === value ? 'is-active' : ''}`}
-      aria-pressed={choice === value}
-      onClick={() => setChoice(value)}
+      className={`color-option ${choice === id ? 'is-active' : ''}`}
+      aria-pressed={choice === id}
+      title={label}
+      onClick={() => setChoice(id)}
     >
-      <span
-        className="color-swatch"
-        style={fill ? { background: fill } : undefined}
-        aria-hidden="true"
-      >
-        {fill ? null : '∅'}
-      </span>
-      <span>{label}</span>
+      {swatch ? (
+        <span className="color-swatch" style={{ background: swatch }} aria-hidden="true" />
+      ) : (
+        <span className="color-swatch color-swatch--auto" aria-hidden="true">
+          A
+        </span>
+      )}
+      <span className="color-name">{label}</span>
     </button>
   )
+
+  // Arrow keys move focus across the dots; Tab still reaches every option and
+  // Enter/Space selects.
+  const onGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']
+    if (!keys.includes(event.key)) return
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    if (index < 0) return
+    event.preventDefault()
+    let next = index
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = Math.max(0, index - 1)
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      next = Math.min(buttons.length - 1, index + 1)
+    }
+    if (event.key === 'Home') next = 0
+    if (event.key === 'End') next = buttons.length - 1
+    buttons[next]?.focus()
+  }
 
   return (
     <div className="settings">
@@ -43,30 +78,48 @@ export function CorePage({ snapshot }: { snapshot: ControllerSnapshot }) {
 
       <section className="settings-section" aria-labelledby="body-colour-label">
         <div className="settings-head">
-          <h2 id="body-colour-label">Body colour</h2>
+          <h2 id="body-colour-label">Controller artwork</h2>
           <span className="settings-state" aria-live="polite">
-            {snapshot.connected
-              ? liveName
-                ? `Controller reports ${liveName}`
-                : 'Controller colour unknown — outlines only'
-              : 'No controller connected'}
+            {state}
           </span>
         </div>
         <p className="settings-copy">
-          The fill on the Bay controller. Auto follows the connected controller; the serial number is
+          The controller drawn in the Bay. Auto follows the colour the controller reports; you can
+          also pick any colourway by hand. Only the colour name crosses IPC — the serial number is
           never read.
         </p>
 
-        <div className="color-grid" role="group" aria-label="Body colour">
-          {option('auto', `Auto${liveName ? ` · ${liveName}` : ''}`, liveFill)}
-          {option('none', 'No fill', null)}
-          {BODY_COLORS.map((entry) => option(entry.name, entry.name, entry.fill))}
+        <div className="color-group">
+          <h3>Automatic</h3>
+          <div className="color-grid" role="group" aria-label="Automatic artwork">
+            {option('auto', `Auto · ${auto.entry.name}`, auto.entry.swatch)}
+          </div>
         </div>
+
+        {ART_GROUPS.map((group) => (
+          <div className="color-group" key={group.key}>
+            <h3>{group.label}</h3>
+            <div
+              className="color-grid"
+              role="group"
+              aria-label={`${group.label} artwork`}
+              onKeyDown={onGridKeyDown}
+            >
+              {ART_ENTRIES.filter((entry) => entry.group === group.key).map((entry) =>
+                option(entry.id, entry.name, entry.swatch)
+              )}
+            </div>
+          </div>
+        ))}
 
         <p className="settings-note">
           Showing{' '}
-          <span className="settings-swatch-inline" style={{ background: effectiveFill ?? 'transparent' }} />
-          {effectiveFill ? effective ?? 'filled' : 'outlines only'}
+          <span
+            className="settings-swatch-inline"
+            style={{ background: shown.entry.swatch ?? 'transparent' }}
+          />
+          {shown.entry.name}
+          {shown.fallback ? ' (default)' : ''}
         </p>
       </section>
 

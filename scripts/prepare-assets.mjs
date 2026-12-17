@@ -1,129 +1,211 @@
-// Prepares the controller SVG for the app.
+// Prepares the controller SVGs for the app.
 //
-// Source of truth: design/my-controller.svg (the owner's drawing).
+// Sources of truth: design/colors/<group>/<file>.svg (the owner's artwork,
+// fully coloured with inline fill/stroke attributes).
 // Outputs:
-//   design/controller.svg                        prepared copy, tracked in git
-//   src/renderer/src/assets/generated/controller.svg  what the renderer imports
+//   src/renderer/src/assets/generated/colors/<group>/<file>.svg  prepared copies
+//   src/renderer/src/assets/generated/colors/manifest.json       names, groups,
+//                                                                colour mapping
 //
-// The preparation is deterministic and idempotent: the same source always
-// produces byte-identical output. Run with `npm run prepare:assets`.
+// Preparation is deterministic and idempotent: the same sources always produce
+// byte-identical output. Run with `npm run prepare:assets`.
+//
+// Each source is transformed the same way the old single-artwork pipeline did:
+// stable part ids, CSS scoped to `.ds-controller`, and the two lightbar paths
+// exposed to the battery-driven `--lightbar` token. The artwork itself keeps
+// its own inline colours; there is no body-fill or body-ink model any more.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const source = join(root, 'design', 'my-controller.svg')
-const prepared = join(root, 'design', 'controller.svg')
-const outDir = join(root, 'src', 'renderer', 'src', 'assets', 'generated')
+const colorsRoot = join(root, 'design', 'colors')
+const outRoot = join(root, 'src', 'renderer', 'src', 'assets', 'generated', 'colors')
 
-if (!existsSync(source)) {
-  throw new Error(
-    `Missing controller source: ${source}\n` +
-      `Place your controller SVG there and re-run: npm run prepare:assets`
-  )
+const GROUPS = [
+  { key: 'standard', label: 'Standard' },
+  { key: 'limited-edition', label: 'Limited Edition' },
+  { key: 'dualsense-edge', label: 'DualSense Edge' }
+]
+
+// Display name and the `dualsense-ts` DualsenseColor name each file answers to,
+// when one exists. `null` = manual selection only (the library never reports
+// it, e.g. Edge hardware, or editions the library has no name for).
+const META = {
+  'standard/01-white': ['White', 'White'],
+  'standard/02-midnight-black': ['Midnight Black', 'Midnight Black'],
+  'standard/03-cosmic-red': ['Cosmic Red', 'Cosmic Red'],
+  'standard/04-starlight-blue': ['Starlight Blue', 'Starlight Blue'],
+  'standard/05-nova-pink': ['Nova Pink', 'Nova Pink'],
+  'standard/06-galactic-purple': ['Galactic Purple', 'Galactic Purple'],
+  'standard/07-grey-camouflage': ['Grey Camouflage', 'Grey Camouflage'],
+  'standard/08-volcanic-red': ['Volcanic Red', 'Volcanic Red'],
+  'standard/09-cobalt-blue': ['Cobalt Blue', 'Cobalt Blue'],
+  'standard/10-sterling-silver': ['Sterling Silver', 'Sterling Silver'],
+  'standard/11-chroma-indigo': ['Chroma Indigo', 'Chroma Indigo'],
+  'standard/12-chroma-teal': ['Chroma Teal', 'Chroma Teal'],
+  'standard/13-chroma-pearl': ['Chroma Pearl', 'Chroma Pearl'],
+  'limited-edition/01-astro-bot': ['Astro Bot', 'Astro Bot'],
+  'limited-edition/02-astro-bot-joyful': ['Astro Bot Joyful', 'Astro Bot Joyful Edition'],
+  'limited-edition/03-god-of-war-20th-anniversary': ['God of War 20th Anniversary', null],
+  'limited-edition/04-god-of-war-ragnarok': ['God of War Ragnarök', 'God of War Ragnarok'],
+  'limited-edition/05-ghost-of-yotei-gold': ['Ghost of Yōtei (Gold)', 'Ghost of Yotei'],
+  'limited-edition/06-ghost-of-yotei-black': ['Ghost of Yōtei (Black)', null],
+  'limited-edition/07-death-stranding-2-on-the-beach': ['Death Stranding 2: On the Beach', null],
+  'limited-edition/08-the-last-of-us': ['The Last of Us', 'The Last of Us'],
+  'limited-edition/09-helldivers-2': ['Helldivers 2', null],
+  'limited-edition/10-hogwarts-legacy': ['Hogwarts Legacy', null],
+  'limited-edition/11-lebron-james': ['LeBron James', null],
+  'limited-edition/12-fortnite': ['Fortnite', 'Fortnite'],
+  'limited-edition/13-concord': ['Concord', null],
+  'limited-edition/14-spider-man-2': ['Spider-Man 2', 'Spider-Man 2'],
+  'limited-edition/15-monster-hunter-wilds': ['Monster Hunter Wilds', 'Monster Hunter Wilds'],
+  'limited-edition/16-30th-anniversary': ['30th Anniversary', '30th Anniversary'],
+  'limited-edition/17-icon-blue': ['Icon Blue', 'Icon Blue Limited Edition'],
+  'limited-edition/18-alpine-green-saudi-exclusive': ['Alpine Green (Saudi Exclusive)', null],
+  'limited-edition/19-genshin-impact': ['Genshin Impact', 'Genshin Impact'],
+  'limited-edition/20-play-has-no-limits-v1': ['Play Has No Limits (V1)', null],
+  'limited-edition/21-play-has-no-limits-v2': ['Play Has No Limits (V2)', null],
+  'limited-edition/22-final-fantasy-xvi': ['Final Fantasy XVI', null],
+  'dualsense-edge/01-edge-white': ['Edge White', null],
+  'dualsense-edge/02-edge-midnight-black': ['Edge Midnight Black', null],
+  'dualsense-edge/03-edge-30th-anniversary': ['Edge 30th Anniversary', null]
 }
 
-let svg = readFileSync(source, 'utf8')
+// The grey-camouflage body is a pattern, not a flat colour; this is the tone
+// used for its dot in Core.
+const SWATCH_OVERRIDE = {
+  'standard/07-grey-camouflage': '#7a7f72'
+}
 
-// --- 1. Renames ------------------------------------------------------------
-svg = svg.replace(/id="left-hat"/g, 'id="left-grip"')
-svg = svg.replace(/id="right-hat"/g, 'id="right-grip"')
-svg = svg.replace(/<g id="l3group">/g, '<g id="left-stick">')
-svg = svg.replace(/<g id="r3group">/g, '<g id="right-stick">')
+const REQUIRED_IDS = [
+  'l1', 'l2', 'r1', 'r2',
+  'triggers', 'chassis', 'wings', 'touchpad', 'touchpad-group',
+  'lightbar', 'lightbar-left', 'lightbar-right',
+  'left-hat', 'right-hat', 'l3group', 'r3group',
+  'l3', 'r3', 'l3-border', 'r3-border',
+  'dpad', 'dpad-up', 'dpad-down', 'dpad-left', 'dpad-right',
+  'face-buttons', 'cross', 'square', 'circle', 'triangle',
+  'center-controls', 'speaker', 'menu-buttons', 'create', 'options',
+  'border1', 'border2', 'border3'
+]
 
-// --- 2. Token styles -------------------------------------------------------
-// Every selector is scoped to .ds-controller: the SVG is inlined into the
-// renderer, so its rules must not reach the rest of the app.
-const style = `<style>
-    /* Generated by scripts/prepare-assets.mjs from my-controller.svg.
-       Tokens (set by the host; fallbacks keep the file standalone):
-         --ds-stroke   outline + solid glyph ink
-         --body-fill   closed body shapes, from the controller body colour
-         --body-ink    outline ink drawn over the body fill
-         --lightbar    lightbar strokes, from battery state
-         --ds-active   L2/R2 active fills (Phase 2) */
-    .ds-controller { color: var(--ds-stroke, #e8eef7); }
-    .ds-controller .ds-stroke-normal {
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 4;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-    .ds-controller .ds-stroke-icon {
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 3.5;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
+const STYLE = `<style>
+    /* Generated by scripts/prepare-assets.mjs. Scoped to .ds-controller so the
+       rules cannot leak into the app. The battery state drives --lightbar. */
     .ds-controller .ds-lightbar {
-      fill: none;
+      fill: var(--lightbar, #2d7dff);
       stroke: var(--lightbar, #2d7dff);
-      stroke-width: 2.75;
-      stroke-linecap: round;
-      stroke-linejoin: round;
       filter: drop-shadow(0 0 4px var(--lightbar, #2d7dff));
-    }
-    .ds-controller .ds-filled-icon,
-    .ds-controller .ds-ps-icon {
-      fill: currentColor;
-    }
-    .ds-controller .ds-active {
-      fill: var(--ds-active, #2d7dff);
-    }
-    .ds-controller .ds-body {
-      fill: var(--body-fill, none);
-      stroke: var(--body-ink, currentColor);
     }
   </style>`
 
-if (!/<style>[\s\S]*?<\/style>/.test(svg)) throw new Error('Source SVG has no <style> block')
-svg = svg.replace(/<style>[\s\S]*?<\/style>/, style)
+function idsIn(svg) {
+  return [...svg.matchAll(/id="([^"]+)"/g)].map((match) => match[1])
+}
 
-// --- 3. Mark closed body shapes --------------------------------------------
-// Only shapes that are closed can take a fill without leaking. Open strokes
-// (border1-3) stay outline-only by never receiving .ds-body.
-const bodyIds = [
-  'r2', 'l2', 'r1', 'l1',
-  'right-grip', 'left-grip', 'touchpad', 'mute',
-  'options', 'create',
-  'cross', 'square', 'circle', 'triangle',
-  'r3-border', 'r3', 'l3-border', 'l3'
-]
-
-for (const id of bodyIds) {
-  const at = svg.indexOf(`id="${id}"`)
-  if (at < 0) throw new Error(`Source SVG is missing id="${id}"`)
-  const tagEnd = svg.indexOf('>', at)
-  if (tagEnd < 0) throw new Error(`Malformed tag for id="${id}"`)
-  const tag = svg.slice(at, tagEnd)
-  if (!tag.includes('ds-stroke-normal')) {
-    throw new Error(`Expected ds-stroke-normal on id="${id}", found: ${tag}`)
+function swatchFor(svg, id) {
+  if (SWATCH_OVERRIDE[id]) return SWATCH_OVERRIDE[id]
+  const hat = svg.match(/id="left-hat"[^>]*?fill="([^"]+)"/)
+  const paint = hat ? hat[1] : null
+  if (paint && paint.startsWith('#')) return paint
+  const gradient = paint && paint.match(/url\(#([^)]+)\)/)
+  if (gradient) {
+    const stop = svg.match(
+      new RegExp(`id="${gradient[1]}"[\\s\\S]*?stop-color="(#[0-9a-fA-F]{6})"`)
+    )
+    if (stop) return stop[1]
   }
-  if (!tag.includes('ds-body')) {
-    svg = svg.slice(0, at) + tag.replace('ds-stroke-normal', 'ds-stroke-normal ds-body') + svg.slice(tagEnd)
+  return null
+}
+
+if (!existsSync(colorsRoot)) {
+  throw new Error(`Missing artwork folder: ${colorsRoot}`)
+}
+
+rmSync(outRoot, { recursive: true, force: true })
+mkdirSync(outRoot, { recursive: true })
+
+const entries = []
+
+for (const group of GROUPS) {
+  const dir = join(colorsRoot, group.key)
+  mkdirSync(join(outRoot, group.key), { recursive: true })
+
+  const files = readdirSync(dir)
+    .filter((file) => file.endsWith('.svg'))
+    .sort()
+
+  for (const file of files) {
+    const id = `${group.key}/${file.replace(/\.svg$/, '')}`
+    const meta = META[id]
+    if (!meta) throw new Error(`No display name registered for ${id}`)
+    const [name, colorName] = meta
+
+    let svg = readFileSync(join(dir, file), 'utf8')
+    // Read the swatch before the id renames below.
+    const swatch = swatchFor(svg, id)
+
+    // --- 1. Validate the part ids the app relies on ------------------------
+    const ids = new Set(idsIn(svg))
+    if (!ids.has('ps') && !ids.has('ps-classic')) {
+      throw new Error(`${id} is missing the PS button (id="ps")`)
+    }
+    const missing = REQUIRED_IDS.filter((part) => !ids.has(part))
+    if (missing.length > 0) {
+      throw new Error(`${id} is missing required ids: ${missing.join(', ')}`)
+    }
+    if (!svg.includes('id="lightbar-left"') || !svg.includes('id="lightbar-right"')) {
+      throw new Error(`${id} is missing a lightbar path`)
+    }
+    if (!/<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(svg)) {
+      throw new Error(`${id} has an unexpected <svg> root`)
+    }
+
+    // --- 2. Stable ids (same renames as the old pipeline) ------------------
+    svg = svg.replace(/id="left-hat"/g, 'id="left-grip"')
+    svg = svg.replace(/id="right-hat"/g, 'id="right-grip"')
+    svg = svg.replace(/<g id="l3group">/g, '<g id="left-stick">')
+    svg = svg.replace(/<g id="r3group">/g, '<g id="right-stick">')
+    // Two 30th Anniversary files draw the classic coloured PS mark.
+    svg = svg.replace(/id="ps-classic"/g, 'id="ps"')
+
+    // --- 3. Lightbar hook --------------------------------------------------
+    svg = svg.replace(/id="lightbar-left"/g, 'id="lightbar-left" class="ds-lightbar"')
+    svg = svg.replace(/id="lightbar-right"/g, 'id="lightbar-right" class="ds-lightbar"')
+
+    // --- 4. Root element and scoped style ---------------------------------
+    svg = svg.replace(
+      /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/,
+      '<svg xmlns="http://www.w3.org/2000/svg" class="ds-controller"'
+    )
+    svg = svg.replace(
+      /aria-label="[^"]*"/,
+      `aria-label="DualSense controller (${name.replace(/"/g, '&quot;')})"`
+    )
+    svg = svg.replace(/(<svg\b[^>]*>)/, `$1\n  ${STYLE}`)
+
+    // --- 5. Write ----------------------------------------------------------
+    writeFileSync(join(outRoot, group.key, file), svg, 'utf8')
+
+    entries.push({
+      id,
+      name,
+      group: group.key,
+      colorName,
+      swatch
+    })
   }
 }
 
-// The four d-pad direction shapes have no ids: mark each group's first path.
-for (const dir of ['dpad-up', 'dpad-down', 'dpad-right', 'dpad-left']) {
-  const re = new RegExp(`(<g id="${dir}">\\s*<path[^>]*class=")ds-stroke-normal(")`)
-  if (!re.test(svg)) throw new Error(`Could not mark the ${dir} shape`)
-  svg = svg.replace(re, '$1ds-stroke-normal ds-body$2')
+const manifest = {
+  groups: GROUPS,
+  entries
 }
+writeFileSync(join(outRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 
-// --- 4. Root element -------------------------------------------------------
-if (!svg.includes('<svg xmlns="http://www.w3.org/2000/svg"')) throw new Error('Unexpected <svg> root')
-svg = svg.replace(
-  /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"([^>]*)>/,
-  '<svg xmlns="http://www.w3.org/2000/svg" class="ds-controller"$1>'
+const bytes = entries.length
+console.log(
+  `Prepared ${bytes} controller artworks -> ${outRoot} (manifest + ${bytes} SVGs)`
 )
-svg = svg.replace(/aria-label="[^"]*"/, 'aria-label="DualSense controller"')
-
-// --- 5. Write --------------------------------------------------------------
-writeFileSync(prepared, svg, 'utf8')
-mkdirSync(outDir, { recursive: true })
-copyFileSync(prepared, join(outDir, 'controller.svg'))
-console.log(`Prepared controller SVG (${svg.length} bytes) -> design/controller.svg + assets/generated/controller.svg`)
