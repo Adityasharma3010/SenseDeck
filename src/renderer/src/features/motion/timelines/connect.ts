@@ -1,11 +1,14 @@
 import gsap from 'gsap'
 import type { EffectsLayer } from '../effectsCanvas'
+import { emitBladeCue } from '../bladeCues'
 
 export interface ConnectOptions {
   root: HTMLElement
   fx: EffectsLayer
   reduced: boolean
   level: number | null
+  /** Suppress the ignite sound (controller already connected at launch). */
+  silent?: boolean
 }
 
 export interface ConnectHandle {
@@ -17,7 +20,8 @@ export function playConnect({
   root,
   fx,
   reduced,
-  level
+  level,
+  silent = false
 }: ConnectOptions): ConnectHandle {
   const scene = root.querySelector<HTMLElement>('.scene-connected')
   const media = root.querySelector<HTMLElement>('.controller-media')
@@ -29,6 +33,7 @@ export function playConnect({
   const litSegments = Array.from(root.querySelectorAll<SVGPathElement>('.ring-seg.lit'))
 
   fx.markActivity('connect')
+  emitBladeCue('ignite', { silent })
 
   gsap.killTweensOf([scene, media, ...litSegments, ...panels].filter(Boolean))
   gsap.set([media, ...panels].filter(Boolean), {

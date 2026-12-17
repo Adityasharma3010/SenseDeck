@@ -8,13 +8,15 @@ import {
   type ReactNode
 } from 'react'
 import gsap from 'gsap'
-import { EffectsLayer } from './effectsCanvas'
+import { EffectsLayer, type FxTier } from './effectsCanvas'
 import { FxCanvas } from './FxCanvas'
 import { DevFxBadge } from './DevFxBadge'
 
 interface MotionContextValue {
   fx: EffectsLayer
   reducedMotion: boolean
+  /** Read-only view of the effects quality tier for render layers. */
+  tier: FxTier
   /** 0 = initial launch; every bump replays the boot intro (dev testing). */
   bootToken: number
   replayBoot: () => void
@@ -36,6 +38,9 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     () => typeof window !== 'undefined' && window.matchMedia(REDUCED_QUERY).matches
   )
   const [bootToken, setBootToken] = useState(0)
+  const [tier, setTier] = useState<FxTier>(() => engine.getTier())
+
+  useEffect(() => engine.subscribeTier(setTier), [engine])
 
   const replayBoot = useCallback(() => setBootToken((token) => token + 1), [])
 
@@ -81,8 +86,8 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   }, [replayBoot])
 
   const value = useMemo(
-    () => ({ fx: engine, reducedMotion, bootToken, replayBoot }),
-    [engine, reducedMotion, bootToken, replayBoot]
+    () => ({ fx: engine, reducedMotion, tier, bootToken, replayBoot }),
+    [engine, reducedMotion, tier, bootToken, replayBoot]
   )
 
   return (

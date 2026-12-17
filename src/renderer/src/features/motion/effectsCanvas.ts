@@ -161,6 +161,7 @@ export class EffectsLayer {
   private hyperColor = DEFAULT_COLOR
 
   private tier: FxTier = 1
+  private tierListeners = new Set<(tier: FxTier) => void>()
   private fps = 60
   private lastChange: string | null = null
 
@@ -228,6 +229,19 @@ export class EffectsLayer {
       tier: this.tier,
       particles: this.streaks.length + this.particles.length,
       lastChange: this.lastChange
+    }
+  }
+
+  /** Read-only view of the current quality tier for render layers. */
+  getTier(): FxTier {
+    return this.tier
+  }
+
+  /** Read-only subscription fired when the tier changes; never steps it. */
+  subscribeTier(listener: (tier: FxTier) => void): () => void {
+    this.tierListeners.add(listener)
+    return () => {
+      this.tierListeners.delete(listener)
     }
   }
 
@@ -495,6 +509,7 @@ export class EffectsLayer {
     const to: FxTier = from === 1 ? 0.6 : 0.35
     this.tier = to
     this.reportTierChange('down', from, to, now, frameMs)
+    this.notifyTier()
   }
 
   private stepUp(now: number, frameMs: number): void {
@@ -502,6 +517,11 @@ export class EffectsLayer {
     const to: FxTier = from === 0.35 ? 0.6 : 1
     this.tier = to
     this.reportTierChange('up', from, to, now, frameMs)
+    this.notifyTier()
+  }
+
+  private notifyTier(): void {
+    for (const listener of this.tierListeners) listener(this.tier)
   }
 
   private reportTierChange(

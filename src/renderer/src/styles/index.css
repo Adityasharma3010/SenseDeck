@@ -1467,3 +1467,584 @@ kbd {
     display: none;
   }
 }
+
+/* ---------- energy blade ---------- */
+
+.energy-blade {
+  --blade-max: calc(var(--ring-size) * 0.68);
+  --hilt-h: 92px;
+  --blade-color: #2d7dff;
+  --fill: 0;
+  position: absolute;
+  top: calc(var(--ring-size) / 2);
+  right: calc(100% + 2.4cqw + clamp(150px, 16cqw, 210px) + 1.2cqw);
+  width: 80px;
+  height: calc(var(--blade-max) + var(--hilt-h));
+  transform: translateY(-50%);
+  z-index: 4;
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.energy-blade[data-lit='false'] .blade-floor-glow,
+.energy-blade[data-lit='false'] .blade-panel-wash {
+  opacity: 0;
+}
+
+/* cast light: floor glow and faint wash on the nearest (Link) panel */
+.blade-floor-glow {
+  position: absolute;
+  left: 50%;
+  bottom: -28px;
+  width: 104px;
+  height: 40px;
+  margin-left: -52px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--blade-color) 55%, transparent) 0%,
+    color-mix(in srgb, var(--blade-color) 22%, transparent) 40%,
+    transparent 72%
+  );
+  opacity: calc(0.12 + var(--fill) * 0.62);
+  transition: opacity 220ms linear;
+  will-change: opacity;
+}
+
+.blade-panel-wash {
+  position: absolute;
+  right: -44px;
+  top: 18%;
+  width: 130px;
+  height: 64%;
+  background: radial-gradient(
+    ellipse at left center,
+    color-mix(in srgb, var(--blade-color) 24%, transparent) 0%,
+    color-mix(in srgb, var(--blade-color) 9%, transparent) 45%,
+    transparent 72%
+  );
+  opacity: calc(0.2 + var(--fill) * 0.8);
+  transition: opacity 220ms linear;
+  will-change: opacity;
+}
+
+.blade-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--hilt-h);
+  height: var(--blade-max);
+}
+
+.blade-emitter {
+  position: absolute;
+  inset: 0;
+}
+
+/* wide soft bloom layers, additive */
+.blade-bloom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
+}
+
+.blade-halo {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  height: 100%;
+  border-radius: 999px 999px 40% 40%;
+  mix-blend-mode: plus-lighter;
+  will-change: opacity;
+}
+
+.blade-halo--outer {
+  width: 80px;
+  margin-left: -40px;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 0%,
+    color-mix(in srgb, var(--blade-color) 30%, transparent) 14%,
+    color-mix(in srgb, var(--blade-color) 26%, transparent) 88%,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 100%
+  );
+  opacity: 0.55;
+  animation: bladeShimmerOuter 7.3s ease-in-out infinite;
+}
+
+.blade-halo--mid {
+  width: 52px;
+  margin-left: -26px;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 0%,
+    color-mix(in srgb, var(--blade-color) 52%, transparent) 12%,
+    color-mix(in srgb, var(--blade-color) 46%, transparent) 90%,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 100%
+  );
+  opacity: 0.6;
+  animation: bladeShimmerMid 5.9s ease-in-out infinite;
+}
+
+.blade-shaft {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 22px;
+  height: 100%;
+  margin-left: -11px;
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
+}
+
+.blade-glow {
+  position: absolute;
+  bottom: 0;
+  border-radius: 999px 999px 30% 30%;
+  mix-blend-mode: plus-lighter;
+  will-change: opacity;
+}
+
+.blade-glow--wide {
+  left: -17px;
+  width: 56px;
+  height: 100%;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 0%,
+    color-mix(in srgb, var(--blade-color) 46%, transparent) 10%,
+    color-mix(in srgb, var(--blade-color) 40%, transparent) 90%,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 100%
+  );
+  opacity: 0.6;
+  animation: bladeShimmerOuter 6.7s ease-in-out infinite reverse;
+}
+
+.blade-glow--near {
+  left: -8px;
+  width: 38px;
+  height: 100%;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 0%,
+    color-mix(in srgb, var(--blade-color) 72%, transparent) 8%,
+    color-mix(in srgb, var(--blade-color) 64%, transparent) 92%,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 100%
+  );
+  opacity: 0.7;
+  animation: bladeShimmerMid 5.3s ease-in-out infinite reverse;
+}
+
+/* saturated body with soft edges (no hard border) */
+.blade-body {
+  position: absolute;
+  inset: 0;
+  border-radius: 11px 11px 3px 3px;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 0%,
+    color-mix(in srgb, var(--blade-color) 82%, transparent) 16%,
+    color-mix(in srgb, var(--blade-color) 92%, white) 50%,
+    color-mix(in srgb, var(--blade-color) 82%, transparent) 84%,
+    color-mix(in srgb, var(--blade-color) 0%, transparent) 100%
+  );
+  animation: bladeShimmerEdge 6.1s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* near-white hot core */
+.blade-core {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  margin-left: -4px;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.82) 22%,
+    #ffffff 50%,
+    rgba(255, 255, 255, 0.82) 78%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  opacity: 0.96;
+  animation: bladeShimmerCore 7.9s ease-in-out infinite;
+}
+
+.blade-interior {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 0;
+  bottom: 0;
+  border-radius: 9px 9px 2px 2px;
+  overflow: hidden;
+}
+
+.blade-flow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(
+    to top,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 45%,
+    rgba(255, 255, 255, 0.75) 50%,
+    rgba(255, 255, 255, 0.55) 55%,
+    transparent 100%
+  );
+  background-size: 100% 36%;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transform: translateY(280%);
+  will-change: transform, opacity;
+}
+
+.blade-streaks {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.blade-streaks i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(to top, rgba(96, 8, 12, 0), rgba(96, 8, 12, 0.95) 40%, rgba(40, 0, 4, 0.9));
+  transform: translateY(-100%);
+  will-change: transform;
+}
+
+.blade-streaks i:nth-child(1) { left: 2px; animation: bladeStreak 2.3s linear infinite; }
+.blade-streaks i:nth-child(2) { left: 7px; animation: bladeStreak 3.1s linear infinite 0.7s; }
+.blade-streaks i:nth-child(3) { left: 12px; animation: bladeStreak 2.7s linear infinite 1.5s; }
+
+.blade-crack {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  height: 100%;
+  margin-left: -6px;
+  opacity: 0;
+  overflow: visible;
+}
+
+.blade-crack path {
+  fill: none;
+  stroke: #ffe2dc;
+  stroke-width: var(--crack-w, 1);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* rounded glowing tip with a faint hot spot */
+.blade-tip {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  will-change: transform, opacity;
+}
+
+.blade-tip-glow {
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--blade-color) 70%, white) 0%,
+    color-mix(in srgb, var(--blade-color) 60%, transparent) 38%,
+    color-mix(in srgb, var(--blade-color) 18%, transparent) 64%,
+    transparent 100%
+  );
+  mix-blend-mode: plus-lighter;
+  opacity: 0.85;
+}
+
+.blade-tip-hot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, rgba(255, 255, 255, 0.75) 45%, rgba(255, 255, 255, 0) 100%);
+  opacity: 0.9;
+}
+
+.blade-flash {
+  position: absolute;
+  left: 50%;
+  bottom: var(--hilt-h);
+  width: 160px;
+  height: 160px;
+  margin-left: -80px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.9) 0%, color-mix(in srgb, var(--blade-color) 60%, transparent) 35%, transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.blade-hilt-svg {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 44px;
+  height: 92px;
+  margin-left: -22px;
+  overflow: visible;
+}
+
+/* living shimmer: slow, low amplitude, never faster than the flash limit */
+@keyframes bladeShimmerOuter {
+  0%, 100% { opacity: 0.5; }
+  27% { opacity: 0.58; }
+  51% { opacity: 0.46; }
+  76% { opacity: 0.6; }
+}
+
+@keyframes bladeShimmerMid {
+  0%, 100% { opacity: 0.56; }
+  33% { opacity: 0.66; }
+  61% { opacity: 0.52; }
+  84% { opacity: 0.64; }
+}
+
+@keyframes bladeShimmerEdge {
+  0%, 100% { opacity: 1; transform: scaleX(1); }
+  38% { opacity: 0.94; transform: scaleX(1.05); }
+  67% { opacity: 1; transform: scaleX(0.97); }
+}
+
+@keyframes bladeShimmerCore {
+  0%, 100% { opacity: 0.96; }
+  44% { opacity: 0.88; }
+  72% { opacity: 1; }
+}
+
+/* Amber: slight flicker. Charge: orange, energy flowing. */
+.energy-blade[data-tone='amber'][data-mode='lit'] .blade-bloom {
+  animation: bladeAmberFlicker 2.6s ease-in-out infinite;
+}
+
+.energy-blade[data-tone='charge'][data-mode='lit'] .blade-flow {
+  opacity: 0.85;
+  animation: bladeFlow 1.9s linear infinite;
+}
+
+.energy-blade[data-tone='charge'][data-mode='lit'] .blade-bloom {
+  animation: bladeChargeBreath 2.4s ease-in-out infinite;
+}
+
+/* Red: heartbeat pulse, streaks, crack, sputter. */
+.energy-blade[data-tone='red'][data-mode='lit'] .blade-bloom {
+  animation: bladeHeartbeat 1.15s ease-in-out infinite;
+}
+
+.energy-blade[data-tone='red'][data-mode='lit'] .blade-shaft {
+  animation: bladeSputter 1.15s steps(1, end) infinite;
+}
+
+.energy-blade[data-tone='red'][data-mode='lit'] .blade-tip-glow {
+  animation: bladeTipSputter 0.82s steps(1, end) infinite;
+}
+
+.energy-blade[data-tone='red'][data-mode='lit'] .blade-streaks {
+  opacity: 1;
+}
+
+.energy-blade[data-tone='red'][data-mode='lit'] .blade-crack {
+  opacity: 1;
+}
+
+.energy-blade[data-tone='red'][data-mode='lit'] .blade-crack path {
+  animation: bladeCrackFlicker 1.15s steps(1, end) infinite;
+}
+
+@keyframes bladeAmberFlicker {
+  0%, 100% { opacity: 0.85; }
+  18% { opacity: 0.72; }
+  34% { opacity: 0.95; }
+  52% { opacity: 0.78; }
+  70% { opacity: 0.92; }
+  86% { opacity: 0.8; }
+}
+
+@keyframes bladeFlow {
+  from { transform: translateY(280%); }
+  to { transform: translateY(-280%); }
+}
+
+@keyframes bladeChargeBreath {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 1; }
+}
+
+/* One slow beat per 1.15 s — never faster than one per second. */
+@keyframes bladeHeartbeat {
+  0%, 100% { opacity: 0.5; transform: scaleX(1); }
+  12% { opacity: 1; transform: scaleX(1.16); }
+  24% { opacity: 0.62; transform: scaleX(1.02); }
+  34% { opacity: 0.88; transform: scaleX(1.08); }
+  48% { opacity: 0.52; transform: scaleX(1); }
+}
+
+@keyframes bladeSputter {
+  0%, 100% { opacity: 1; }
+  10% { opacity: 0.82; }
+  18% { opacity: 1; }
+  46% { opacity: 0.9; }
+  52% { opacity: 1; }
+  80% { opacity: 0.92; }
+}
+
+@keyframes bladeTipSputter {
+  0%, 100% { opacity: 0.85; transform: scale(1); }
+  20% { opacity: 0.45; transform: scale(0.84); }
+  34% { opacity: 0.9; transform: scale(1.08); }
+  62% { opacity: 0.55; transform: scale(0.9); }
+  74% { opacity: 0.85; transform: scale(1); }
+}
+
+@keyframes bladeCrackFlicker {
+  0%, 100% { opacity: 1; }
+  16% { opacity: 0.68; }
+  28% { opacity: 1; }
+  58% { opacity: 0.8; }
+  70% { opacity: 1; }
+}
+
+@keyframes bladeStreak {
+  from { transform: translateY(-100%); opacity: 0; }
+  12% { opacity: 0.85; }
+  82% { opacity: 0.75; }
+  to { transform: translateY(100%); opacity: 0; }
+}
+
+/* Lower FX tiers drop outer bloom and shimmer layers automatically. */
+.energy-blade[data-tier='0.6'] .blade-halo--outer,
+.energy-blade[data-tier='0.6'] .blade-panel-wash,
+.energy-blade[data-tier='0.6'] .blade-halo--mid,
+.energy-blade[data-tier='0.6'] .blade-glow--wide,
+.energy-blade[data-tier='0.6'] .blade-halo,
+.energy-blade[data-tier='0.6'] .blade-glow {
+  animation: none !important;
+}
+
+.energy-blade[data-tier='0.6'] .blade-halo--outer,
+.energy-blade[data-tier='0.6'] .blade-panel-wash {
+  display: none;
+}
+
+.energy-blade[data-tier='0.35'] .blade-halo--mid,
+.energy-blade[data-tier='0.35'] .blade-glow--wide,
+.energy-blade[data-tier='0.35'] .blade-core {
+  display: none;
+}
+
+.energy-blade[data-tier='0.35'] .blade-body,
+.energy-blade[data-tier='0.35'] .blade-glow--near,
+.energy-blade[data-tier='0.35'] .blade-tip-glow {
+  animation: none !important;
+}
+
+/* Reduced motion: static blade, still crack, no pulse, crawl, flow or shimmer. */
+.energy-blade[data-reduced='true'] .blade-bloom,
+.energy-blade[data-reduced='true'] .blade-shaft,
+.energy-blade[data-reduced='true'] .blade-tip-glow,
+.energy-blade[data-reduced='true'] .blade-crack path,
+.energy-blade[data-reduced='true'] .blade-halo,
+.energy-blade[data-reduced='true'] .blade-glow,
+.energy-blade[data-reduced='true'] .blade-body,
+.energy-blade[data-reduced='true'] .blade-core {
+  animation: none !important;
+}
+
+.energy-blade[data-reduced='true'] .blade-flow,
+.energy-blade[data-reduced='true'] .blade-streaks,
+.energy-blade[data-reduced='true'] .blade-flash {
+  display: none;
+}
+
+.energy-blade[data-reduced='true'][data-tone='red'] .blade-crack {
+  opacity: 1;
+}
+
+/* ---------- Core sound settings ---------- */
+
+.sound-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.sound-toggle,
+.sound-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #cdd9ea;
+}
+
+.sound-toggle input {
+  accent-color: var(--accent);
+}
+
+.sound-slider input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.sound-slider-value {
+  min-width: 34px;
+  text-align: right;
+  color: var(--muted);
+}
+
+.sound-toggle input:focus-visible,
+.sound-slider input:focus-visible {
+  outline: 2px solid var(--wire);
+  outline-offset: 2px;
+}
+
+/* ---------- dev blade controls ---------- */
+
+.dev-fx-badge {
+  flex-wrap: wrap;
+  max-width: min(640px, calc(100vw - 32px));
+}
+
+.dev-blade-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(126, 190, 255, 0.14);
+  width: 100%;
+}
+
+.dev-fx-badge button.is-active {
+  border-color: rgba(127, 200, 255, 0.7);
+  background: rgba(45, 125, 255, 0.32);
+  color: #f4f8ff;
+}

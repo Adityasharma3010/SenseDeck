@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMotion } from './MotionProvider'
+import { bladeSound } from '../audio/bladeSound'
 import {
   hasBooted,
   markBooted,
@@ -19,6 +20,15 @@ export function BootLayer() {
   const handle = useRef<BootIntroHandle | null>(null)
   const veilRef = useRef<HTMLDivElement>(null)
   const flashRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    // Nothing plays during the boot intro, including the idle hum/red layers.
+    if (visible) {
+      bladeSound.setBootActive(true)
+    } else {
+      bladeSound.setBootActive(false)
+    }
+  }, [visible])
 
   useEffect(() => {
     if (bootToken > 0) setVisible(true)

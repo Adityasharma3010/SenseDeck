@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import { useMotion } from './MotionProvider'
+import { emitBladeCue } from './bladeCues'
 import { playConnect } from './timelines/connect'
 import { playDisconnect } from './timelines/disconnect'
+import { consumeLaunchConnected } from '../../lib/controllerStore'
 
 /**
  * Watches only the presentation-level connection flag. It never writes to the
@@ -14,6 +16,7 @@ export function MotionDirector({ snapshot }: { snapshot: ControllerSnapshot }) {
   const previousConnected = useRef(snapshot.connected)
   const levelRef = useRef<number | null>(snapshot.battery.level)
   const connectHandle = useRef<{ setLevel: (level: number) => void } | null>(null)
+  const launchHandled = useRef(false)
 
   levelRef.current = snapshot.battery.level
 
@@ -21,6 +24,13 @@ export function MotionDirector({ snapshot }: { snapshot: ControllerSnapshot }) {
     const wasConnected = previousConnected.current
     previousConnected.current = snapshot.connected
     if (wasConnected === snapshot.connected) return
+
+    // Launch with the controller already connected: no ignite sound.
+    let silent = false
+    if (!launchHandled.current) {
+      launchHandled.current = true
+      silent = snapshot.connected && consumeLaunchConnected()
+    }
 
     const root = document.querySelector<HTMLElement>('.app')
     if (!root) return
@@ -36,7 +46,8 @@ export function MotionDirector({ snapshot }: { snapshot: ControllerSnapshot }) {
             root,
             fx,
             reduced: reducedMotion,
-            level: levelRef.current
+            level: levelRef.current,
+            silent
           })
           connectHandle.current = handle
           if (levelRef.current !== null) handle.setLevel(levelRef.current)

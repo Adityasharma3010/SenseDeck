@@ -1,5 +1,6 @@
 import gsap from 'gsap'
 import type { EffectsLayer } from '../effectsCanvas'
+import { emitBladeCue } from '../bladeCues'
 
 export interface DisconnectOptions {
   root: HTMLElement
@@ -17,6 +18,7 @@ export function playDisconnect({ root, fx, reduced }: DisconnectOptions): void {
   ].filter((element): element is HTMLElement => element !== null)
 
   fx.markActivity('disconnect')
+  emitBladeCue('retract')
 
   gsap.killTweensOf([scene, media, ...litSegments, ...panels].filter(Boolean))
 

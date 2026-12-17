@@ -10,6 +10,7 @@ import {
   useControllerArtChoice,
   type ControllerArtChoice
 } from '../../lib/bodyColorPreference'
+import { useSoundSettings } from '../../lib/soundPreference'
 
 /**
  * Settings surface (Core). Phase 1 exposes the controller artwork choice: Auto
@@ -19,6 +20,7 @@ import {
  */
 export function CorePage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const [choice, setChoice] = useControllerArtChoice()
+  const [sound, setSound] = useSoundSettings()
   const liveName = snapshot.bodyColor
   const liveArt = artIdForColorName(liveName)
   const auto = resolveArt('auto', liveName)
@@ -125,6 +127,54 @@ export function CorePage({ snapshot }: { snapshot: ControllerSnapshot }) {
           {shown.entry.name}
           {shown.fallback ? ' (default)' : ''}
         </p>
+      </section>
+
+      <section className="settings-section" aria-labelledby="sound-label">
+        <div className="settings-head">
+          <h2 id="sound-label">Energy blade sound</h2>
+          <span className="settings-state" aria-live="polite">
+            {sound.enabled ? `On · ${Math.round(sound.volume * 100)}%` : 'Off'}
+          </span>
+        </div>
+        <p className="settings-copy">
+          Synthesised locally — no audio files or samples. Ignite and retract play on any page;
+          the idle hum and low-battery sounds only play on the Bay.
+        </p>
+
+        <div className="sound-controls">
+          <label className="sound-toggle">
+            <input
+              type="checkbox"
+              checked={sound.enabled}
+              onChange={(event) => setSound({ enabled: event.target.checked })}
+            />
+            <span>Sound on</span>
+          </label>
+
+          <label className="sound-slider">
+            <span>Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(sound.volume * 100)}
+              disabled={!sound.enabled}
+              onChange={(event) => setSound({ volume: Number(event.target.value) / 100 })}
+            />
+            <span className="sound-slider-value">{Math.round(sound.volume * 100)}%</span>
+          </label>
+
+          <label className="sound-toggle">
+            <input
+              type="checkbox"
+              checked={sound.idleHum}
+              disabled={!sound.enabled}
+              onChange={(event) => setSound({ idleHum: event.target.checked })}
+            />
+            <span>Idle hum while lit</span>
+          </label>
+        </div>
       </section>
 
       <p className="settings-foot">

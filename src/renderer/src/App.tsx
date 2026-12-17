@@ -5,6 +5,7 @@ import { useControllerSnapshot } from './lib/controllerStore'
 import { MotionProvider } from './features/motion/MotionProvider'
 import { MotionDirector } from './features/motion/MotionDirector'
 import { BootLayer } from './features/motion/BootLayer'
+import { BladeSoundBridge } from './features/audio/BladeSoundBridge'
 
 export function App() {
   const snapshot = useControllerSnapshot()
@@ -40,6 +41,7 @@ export function App() {
         snapshot={snapshot}
       />
       <MotionDirector snapshot={snapshot} />
+      <BladeSoundBridge snapshot={snapshot} onBay={pageId === 'bay'} />
       <BootLayer />
     </MotionProvider>
   )
