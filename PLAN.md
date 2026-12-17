@@ -40,14 +40,17 @@ gets built early.
   counters only; connection, battery and lightbar logic are untouched. Panels
   are vertically centred beside the ring, hidden below 960 px (the window
   minimum is 1000 px), and keep `No link` / `--` placeholders when disconnected.
+  Checked by eye in that disconnected state at 1000×660, 1200×780 and
+  1920×1080, with both panels clear of the ring.
 - Typecheck and production build pass. Committed on
   `feature/inline-svg-controller`; not pushed.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
   screenshot-verified.
-- Link/Power side panels: implemented and typechecked, but not yet checked by
-  eye on hardware at 1000×660 / 1920×1080 or across USB/BT reconnects.
+- Link/Power side panels: layout and the `No link` / `--` placeholders were
+  checked at 1000×660 / 1200×780 / 1920×1080; live values are not yet checked
+  on hardware or across USB/BT reconnects.
 - 5 s silence window: a link that stalls longer than that during normal use
   would show as disconnected; not seen on hardware.
 - `Unknown` body colour from a first-ever Bluetooth session (no earlier USB

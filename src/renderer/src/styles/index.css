@@ -886,9 +886,9 @@ kbd {
 
 .pairing--center {
   left: 50%;
-  top: 21%;
-  width: 23cqw;
-  transform: translateX(-50%);
+  top: 33%;
+  width: max(23cqw, 340px);
+  transform: translate(-50%, -50%);
   text-align: center;
 }
 
@@ -898,8 +898,9 @@ kbd {
 }
 
 .pairing--center ol {
+  width: fit-content;
   text-align: left;
-  margin-top: 3px;
+  margin: 3px auto 0;
 }
 
 .pairing--center .waiting {
