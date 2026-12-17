@@ -87,8 +87,10 @@ gets built early.
     height) below ring/panels/readout/dock/dev pill, with a shader edge
     window so glow/alpha reaches 0 before every canvas edge; premultiplied
     output, alpha from brightest channel, additive (`plus-lighter`). No
-    constant background tint. Scene wash and floor glow stay on the blade's
-    base colour (blue/amber/orange), never red.
+    constant background tint. The CSS Link-panel wash and floor glow stay on
+    the blade's base colour (blue/amber/orange); the shader's outer halo,
+    haze and floor cast follow the bleed to red as the red climbs (blue halo
+    when blue) and fade into the background before the canvas edges.
   - DPR capped at 2; renders only while Bay is mounted/visible; pauses while
     hidden; lower FX tiers disable haze/streaming via uniforms; WebGL loss or
     unavailability falls back to the old CSS blade (kept only for fallback).

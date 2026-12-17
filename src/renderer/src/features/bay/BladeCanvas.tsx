@@ -79,10 +79,10 @@ void main(){
  vec3 Cb=mix(C,RED,mk);
  vec3 Cm=mix(C,RED,smoothstep(0.,.25,B));
  vec3 Cf=mix(C,RED,smoothstep(.75,1.,B));
- float nearRed=1.-smoothstep(.02,.085,d);
- vec3 Cg=mix(C,RED,mk*nearRed);
+ vec3 Cwide=mix(C,RED,clamp(B,0.,1.));
+ vec3 Cg=mix(Cb,Cwide,smoothstep(.025,.16,d));
  float edge=exp(-pow((tt-fr)*13.,2.))*smoothstep(0.,.06,B)*(1.-smoothstep(.8,1.,B))*step(y0,p.y);
- vec3 col=Cg*(g*fl*1.7+st)+C*haze+vec3(1.)*core*2.2+Cb*smoothstep(w*2.2,w*.6,d)*.9;
+ vec3 col=Cg*(g*fl*1.7+st)+Cwide*haze+vec3(1.)*core*2.2+Cb*smoothstep(w*2.2,w*.6,d)*.9;
  col+=vec3(1.,.55,.45)*edge*(exp(-d*30.)*.9+core*.8);
  col*=step(.0,p.y-y0+.01)*.0+1.;
  float inB=step(y0,p.y);
