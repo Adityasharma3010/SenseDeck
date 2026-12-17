@@ -37,6 +37,16 @@ export class ControllerService {
   private lastReportAt = 0
   private burstStartAt = 0
   private lastReleaseAt = 0
+  // Read-only telemetry for the Bay panels. None of it feeds link, battery or
+  // lightbar decisions; it only records what already happened.
+  private connectedAt: number | null = null
+  private reportCount = 0
+  private rateWindowStart = 0
+  private measuredReportRate: number | null = null
+  private telemetryLevel: number | null = null
+  private telemetryCharge: number | null = null
+  private batteryChangedAt: number | null = null
+  private fullAtLevel: number | null = null
   // Last colour the controller reported this session. Factory info is often
   // not re-read over Bluetooth, so a later session can report Unknown; reusing
   // this value keeps the fill correct. Session-only, single controller (Phase 1).
@@ -92,6 +102,7 @@ export class ControllerService {
       // default state on disconnect), which is not a report.
       controller.hid.register(() => {
         if (!controller.hid.provider.connected) return
+        this.reportCount += 1
         const now = Date.now()
         if (this.lastReportAt === 0 || now - this.lastReportAt > REPORT_BURST_GAP_MS) {
           this.burstStartAt = now
@@ -150,7 +161,12 @@ export class ControllerService {
       level: this.level,
       charge: this.charge,
       batteryKnown: this.batteryKnown,
-      bodyColor: this.bodyColor
+      bodyColor: this.bodyColor,
+      connectedAt: this.connected ? this.connectedAt : null,
+      lastReportAt: this.connected ? this.lastReportAt : null,
+      reportRate: this.connected ? this.measuredReportRate : null,
+      batteryChangedAt: this.connected ? this.batteryChangedAt : null,
+      fullAtLevel: this.connected ? this.fullAtLevel : null
     })
   }
 
@@ -170,11 +186,20 @@ export class ControllerService {
     // "Reading battery…".
     this.syncBatteryFromController()
     this.syncBodyColor()
+    this.trackTelemetry(Date.now())
 
     if (!this.window.isVisible() || this.window.isMinimized()) return
 
     const snapshot: ControllerSnapshot = {
       ...this.current,
+      connectedAt: this.connected ? this.connectedAt : null,
+      lastReportAt: this.connected ? this.lastReportAt : null,
+      reportRate: this.connected ? this.measuredReportRate : null,
+      battery: {
+        ...this.current.battery,
+        changedAt: this.connected ? this.batteryChangedAt : null,
+        fullAtLevel: this.connected ? this.fullAtLevel : null
+      },
       updatedAt: Date.now()
     }
     const key = snapshotKey(snapshot)
@@ -282,6 +307,55 @@ export class ControllerService {
       this.charge = status
       this.batteryKnown = true
       this.refresh()
+    }
+  }
+
+  /**
+   * Read-only telemetry for the Bay side panels. It records what the existing
+   * link and battery state already say; it never feeds those decisions.
+   */
+  private trackTelemetry(now: number): void {
+    if (!this.connected) {
+      this.connectedAt = null
+      this.reportCount = 0
+      this.rateWindowStart = 0
+      this.measuredReportRate = null
+      this.telemetryLevel = null
+      this.telemetryCharge = null
+      this.batteryChangedAt = null
+      this.fullAtLevel = null
+      return
+    }
+
+    if (this.connectedAt === null) {
+      this.connectedAt = now
+      this.reportCount = 0
+      this.rateWindowStart = now
+    }
+
+    if (this.rateWindowStart === 0) this.rateWindowStart = now
+    const elapsed = now - this.rateWindowStart
+    if (elapsed >= 1000) {
+      this.measuredReportRate = Math.round((this.reportCount * 1000) / elapsed)
+      this.reportCount = 0
+      this.rateWindowStart = now
+    }
+
+    if (!this.batteryKnown) return
+
+    if (this.level !== this.telemetryLevel || this.charge !== this.telemetryCharge) {
+      this.telemetryLevel = this.level
+      this.telemetryCharge = this.charge
+      this.batteryChangedAt = now
+    }
+
+    if (
+      this.charge === ChargeStatus.Full &&
+      this.fullAtLevel === null &&
+      this.level !== null &&
+      this.level > 0
+    ) {
+      this.fullAtLevel = this.level
     }
   }
 

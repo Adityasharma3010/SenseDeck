@@ -2,6 +2,7 @@ import type { ControllerSnapshot } from '../../../../shared/controller'
 import { ControllerGraphic } from '../../components/controller/ControllerGraphic'
 import { usePresence } from '../../lib/usePresence'
 import { ConnectionBeam } from './ConnectionBeam'
+import { BayTelemetry } from './HudPanels'
 import { PowerReadout } from './PowerReadout'
 import { ReactorRing } from './ReactorRing'
 import { TriggerHud } from './TriggerHud'
@@ -52,6 +53,7 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
 
         <ReactorRing level={connected ? snapshot.battery.level : null} charging={charging} />
         <PowerReadout snapshot={snapshot} emptyLabel={connected ? undefined : 'No controller'} />
+        <BayTelemetry snapshot={snapshot} />
       </div>
     </>
   )

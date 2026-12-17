@@ -30,12 +30,24 @@ gets built early.
   over Bluetooth, matching each other. A second BT session keeps the artwork
   (factory info is not re-read there). Only the colour name is kept; the serial
   is never read.
+- Bay side panels fill the space beside the ring without resizing the ring or
+  controller: a slim glass **Link** panel (transport, connection uptime, last
+  report age, reports/sec) and **Power** panel (charge state, level, `Full
+  reported at N%`, time since last change). Read-only derived snapshot fields
+  were added — `connectedAt`, `lastReportAt`, `reportRate`,
+  `battery.changedAt`, `battery.fullAtLevel` — kept out of the change-detection
+  key and delivered on the 1 s heartbeat. Main-process changes are additive
+  counters only; connection, battery and lightbar logic are untouched. Panels
+  are vertically centred beside the ring, hidden below 960 px (the window
+  minimum is 1000 px), and keep `No link` / `--` placeholders when disconnected.
 - Typecheck and production build pass. Committed on
   `feature/inline-svg-controller`; not pushed.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
   screenshot-verified.
+- Link/Power side panels: implemented and typechecked, but not yet checked by
+  eye on hardware at 1000×660 / 1920×1080 or across USB/BT reconnects.
 - 5 s silence window: a link that stalls longer than that during normal use
   would show as disconnected; not seen on hardware.
 - `Unknown` body colour from a first-ever Bluetooth session (no earlier USB
