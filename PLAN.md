@@ -58,13 +58,16 @@ gets built early.
     panels count up.
   - Disconnect: ring drains down, controller glitches and fades, sparks fall
     into the empty bay, side panels dim.
-  - FPS quality fallback fixed: the first second after launch and after
-    hidden→visible is ignored, a step down needs ~1.5 s sustained below 45 fps
-    (EMA-smoothed, so single frame spikes do not count), and the tier steps
-    back up after ~3 s at 58+ fps. Dev builds log each tier change (frame time,
-    slowest frame, window length, activity, launch/resume timing) and the dev
-    pill shows fps, tier and last change. A normal 60 fps run ends the intro at
-    tier 1 with no tier logs.
+  - FPS quality fallback fixed: the first 4 s after launch (covers the ~3.5 s
+    boot intro) and the first second after hidden→visible are ignored, a step
+    down needs ~1.5 s sustained below 45 fps (EMA-smoothed, so single frame
+    spikes do not count), and the tier steps back up after ~3 s at 58+ fps.
+    Dev builds log each tier change (frame time, slowest frame, window length,
+    activity, launch/resume timing) and the dev pill shows fps, tier and last
+    change. Profiled in the production build on this machine (software
+    rendering, GPU disabled): tier stays 1 through boot, connect, bleed, 10%
+    red, failing ignition levels, 0% and disconnect at ~60 fps steady (brief
+    connect-burst dips recover inside the 1.5 s hold).
   - Reduced motion uses simple fades and hides the canvas; animations and
     canvas pause while the window is hidden. Checked with typecheck, production
     build, and headless renderer runs (boot, connect, disconnect, replay, no
@@ -79,27 +82,50 @@ gets built early.
     streaming, procedural chrome hilt, plus existing flash/extend ignite,
     retract/fade, smoothed 10% length steps and threshold colours. Sound is
     the synthesised Web Audio engine (commit 5f483f6).
+  - Two-pass renderer: half-resolution glow canvas over the left 38% of the
+    stage plus a small full-resolution sharp canvas over blade + hilt, cross-
+    faded in the shader. One radial/elliptical falloff multiplies every light
+    term (glow, haze, stream, core, edge, flash, hilt, floor pool) and is
+    hard-zeroed on the outer canvas pixels; radii fit the canvas margins at
+    every level; output is premultiplied (rgb <= alpha). The `.blade-backdrop`
+    is isolated with `translateZ(0)` so toggling the canvases never changes
+    page rasterisation. No rectangle: composite visible-vs-display:none diff is
+    exactly 0 on every canvas boundary across the 1-100% sweep both directions
+    plus mid-bleed, the state screenshots, viewports 1000×660-2560×1440 and DPR
+    1-2. The old CSS `.blade-panel-wash` box was the rectangle behind the blade
+    and was removed; CSS floor glow is fallback-only (WebGL draws the pool).
   - Low-battery bleed: red climbs the blade at 0.26 progress/s from the hilt,
-    drains at 0.8/s when above 20% or charging, with ragged front, red
-    heartbeat, cracked core and unstable edge once complete. Dev override
-    drives the same states. Reduced motion jumps to the final state.
-  - Canvas is a transparent background layer (left 38% of the stage, full
-    height) below ring/panels/readout/dock/dev pill, with a shader edge
-    window so glow/alpha reaches 0 before every canvas edge; premultiplied
-    output, alpha from brightest channel, additive (`plus-lighter`). No
-    constant background tint. The CSS Link-panel wash and floor glow stay on
-    the blade's base colour (blue/amber/orange); the shader's outer halo,
-    haze and floor cast follow the bleed to red as the red climbs (blue halo
-    when blue) and fade into the background before the canvas edges.
+    drains at 0.8/s when above 20% or charging. Colour at every pixel is the
+    blade colour at the nearest point of the axis: halo/glow/haze blend from
+    base colour to red over ~0.15 shader units (soft, no horizontal edge),
+    while core/shell/front edge use a tight front. Glow size is unchanged at
+    every bleed stage, the wide ambient term is gone, the floor pool takes the
+    hilt-end colour with the same distance falloff, and the far field stays
+    untinted. Full red keeps the crisp edge and cracked core. Haze/edge/crack
+    gates blend smoothly across the hilt top (no blade-base line).
+  - Off / failing ignition: at 0% (fill 0) blade, glow, haze and floor pool
+    fade to exactly 0 via a smooth fill gate, leaving the hilt only with no
+    leftover haze; 10%→0→10 shrinks/fades smoothly. 1-9% non-charging shows
+    failing ignition: irregular red/white-hot bursts (longer and more frequent
+    with higher charge, random sputter), emitter sparks and a faint floor-pool
+    flicker; gaps have exactly 0 emission; 9→10% ramps smoothly into the steady
+    cracked red stub. Reduced motion shows a static dim stub. Redraws only
+    while bursting; nothing animates at 0% or while hidden. Dev pill has a
+    1-9% stepper (plus a 0% button); real battery→blade mapping unchanged.
   - DPR capped at 2; renders only while Bay is mounted/visible; pauses while
     hidden; lower FX tiers disable haze/streaming via uniforms; WebGL loss or
     unavailability falls back to the old CSS blade (kept only for fallback).
-  - Checked at 1200×780 in dev build (100% blue, 50% amber, 20% mid-bleed,
-    10% full red) vs the mockup; typecheck and production build pass.
+  - Checked at 1200×780 and 1440×780 (100% blue, 50% amber, 30%/bleed front
+    mid-blade, 20% mid-bleed, 10% full red, 0%, 3/6/9% mid-burst, reduced
+    motion) with composite screenshots/diffs; typecheck and production build
+    pass.
 - Planned next after stage 2: cinematic motion stage 2 items still pending;
   the energy blade and sound are now done.
 - Stage 1 and energy blade work committed on `feat/cinematic-motion`; not
   pushed.
+- Blade rendering fixes (shared falloff/no rectangle, soft bleed, hilt-top
+  blend, 0% off state, 1-9% failing ignition, FX launch warmup for tier 1)
+  committed on `feat/cinematic-motion`; not pushed.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not

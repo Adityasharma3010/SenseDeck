@@ -1471,19 +1471,24 @@ kbd {
 /* ---------- energy blade ---------- */
 
 .energy-blade {
-  --blade-max: calc(var(--ring-size) * 0.68);
+  --blade-max: calc(var(--ring-size) * 0.55);
   --hilt-h: 92px;
   --blade-canvas-h: calc(var(--ring-size) * 0.97142857);
   --blade-color: #2d7dff;
   --blade-light-color: #2d7dff;
   --fill: 0;
   position: absolute;
-  top: calc(var(--ring-size) / 2);
+  top: var(--ring-size);
   right: calc(100% + 2.4cqw + clamp(150px, 16cqw, 210px) + 1.2cqw);
   width: 80px;
   height: calc(var(--blade-max) + var(--hilt-h));
-  margin-top: calc((var(--blade-max) + var(--hilt-h)) / -2);
+  transform: translateY(-100%);
   pointer-events: none;
+}
+
+/* WebGL draws the floor pool itself (coloured at the hilt end of the blade). */
+.energy-blade[data-renderer='webgl'] .blade-floor-glow {
+  display: none;
 }
 
 /* CSS fallback is the only renderer that needs its own stacking context. */
@@ -1492,8 +1497,7 @@ kbd {
   isolation: isolate;
 }
 
-.energy-blade[data-renderer='css'] .blade-floor-glow,
-.energy-blade[data-renderer='css'] .blade-panel-wash {
+.energy-blade[data-renderer='css'] .blade-floor-glow {
   z-index: 0;
 }
 
@@ -1503,6 +1507,13 @@ kbd {
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  /* Isolate the additive canvases: they blend with each other only, then the
+     group composites with normal premultiplied alpha, so pixels where alpha
+     is 0 are bit-identical to the page behind. */
+  isolation: isolate;
+  /* Keep the layer alive so hiding/showing the canvases never changes how
+     the rest of the stage is rasterised (display:none diff stays 0). */
+  transform: translateZ(0);
 }
 
 .blade-canvas {
@@ -1517,16 +1528,20 @@ kbd {
   pointer-events: none;
 }
 
+.blade-canvas--sharp {
+  width: auto;
+  height: auto;
+}
+
 .blade-canvas[data-hidden='true'] {
   visibility: hidden;
 }
 
-.energy-blade[data-lit='false'] .blade-floor-glow,
-.energy-blade[data-lit='false'] .blade-panel-wash {
+.energy-blade[data-lit='false'] .blade-floor-glow {
   opacity: 0;
 }
 
-/* cast light: floor glow and faint wash on the nearest (Link) panel */
+/* cast light: floor glow at the hilt (WebGL draws its own pool) */
 .blade-floor-glow {
   z-index: 4;
   position: absolute;
@@ -1537,30 +1552,12 @@ kbd {
   margin-left: -52px;
   border-radius: 50%;
   background: radial-gradient(
-    ellipse at center,
+    ellipse closest-side at center,
     color-mix(in srgb, var(--blade-light-color) 55%, transparent) 0%,
     color-mix(in srgb, var(--blade-light-color) 22%, transparent) 40%,
-    transparent 72%
+    transparent 100%
   );
   opacity: calc(0.12 + var(--fill) * 0.62);
-  transition: opacity 220ms linear;
-  will-change: opacity;
-}
-
-.blade-panel-wash {
-  z-index: 4;
-  position: absolute;
-  right: -44px;
-  top: 18%;
-  width: 130px;
-  height: 64%;
-  background: radial-gradient(
-    ellipse at left center,
-    color-mix(in srgb, var(--blade-light-color) 24%, transparent) 0%,
-    color-mix(in srgb, var(--blade-light-color) 9%, transparent) 45%,
-    transparent 72%
-  );
-  opacity: calc(0.2 + var(--fill) * 0.8);
   transition: opacity 220ms linear;
   will-change: opacity;
 }
@@ -1975,7 +1972,6 @@ kbd {
 
 /* Lower FX tiers drop outer bloom and shimmer layers automatically. */
 .energy-blade[data-tier='0.6'] .blade-halo--outer,
-.energy-blade[data-tier='0.6'] .blade-panel-wash,
 .energy-blade[data-tier='0.6'] .blade-halo--mid,
 .energy-blade[data-tier='0.6'] .blade-glow--wide,
 .energy-blade[data-tier='0.6'] .blade-halo,
@@ -1983,8 +1979,7 @@ kbd {
   animation: none !important;
 }
 
-.energy-blade[data-tier='0.6'] .blade-halo--outer,
-.energy-blade[data-tier='0.6'] .blade-panel-wash {
+.energy-blade[data-tier='0.6'] .blade-halo--outer {
   display: none;
 }
 

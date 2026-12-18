@@ -110,9 +110,11 @@ const TAU = Math.PI * 2
 const DEFAULT_COLOR = '#7fc8ff'
 const MAX_PARTICLES = 700
 
-// Quality fallback: ignore the first second after launch/resume so window
-// load and compositor warm-up never count, then require sustained motion.
-const WARMUP_MS = 1000
+// Quality fallback: ignore startup frames so window load, the ~3.5 s boot
+// intro and compositor warm-up never count, then require sustained motion.
+// Resuming from hidden/minimised only needs a short settle window.
+const LAUNCH_WARMUP_MS = 4000
+const RESUME_WARMUP_MS = 1000
 const LOW_FPS = 45
 const LOW_HOLD_SECONDS = 1.5
 const HIGH_FPS = 58
@@ -420,7 +422,7 @@ export class EffectsLayer {
   private beginWarmup(kind: 'launch' | 'resume', at: number): void {
     this.resumedAt = at
     this.resumeKind = kind
-    this.warmupUntil = at + WARMUP_MS
+    this.warmupUntil = at + (kind === 'launch' ? LAUNCH_WARMUP_MS : RESUME_WARMUP_MS)
     this.emaFrameMs = 1000 / 60
     this.lowTime = 0
     this.highTime = 0

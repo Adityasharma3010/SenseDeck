@@ -6,7 +6,7 @@ import {
   type DevBladeOverride
 } from '../../lib/bladeDisplay'
 
-const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+const LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
 
 /**
  * Dev-only strip: current measured frame rate and the particle tier the
@@ -25,6 +25,7 @@ export function DevFxBadge({
   const [override, setOverride] = useState<DevBladeOverride | null>(() =>
     import.meta.env.DEV ? getDevBladeOverride() : null
   )
+  const [failPct, setFailPct] = useState(1)
 
   useEffect(() => {
     const timer = window.setInterval(() => setStats(engine.getStats()), 500)
@@ -43,6 +44,12 @@ export function DevFxBadge({
   const setCharging = (charging: boolean): void => {
     if (!override?.connected) return
     applyOverride({ ...override, charging })
+  }
+
+  const setFail = (percent: number): void => {
+    const next = Math.min(9, Math.max(1, percent))
+    setFailPct(next)
+    applyOverride({ connected: true, level: next / 100, charging: false })
   }
 
   return (
@@ -71,6 +78,37 @@ export function DevFxBadge({
               {percent}%
             </button>
           ))}
+          <span className="dev-fx-hint">1-9%</span>
+          <button
+            type="button"
+            onClick={() => setFail(failPct - 1)}
+            disabled={failPct <= 1}
+            aria-label="Lower failing charge"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className={
+              override?.connected &&
+              !override.charging &&
+              typeof override.level === 'number' &&
+              Math.abs(override.level * 100 - failPct) < 0.5
+                ? 'is-active'
+                : ''
+            }
+            onClick={() => setFail(failPct)}
+          >
+            {failPct}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setFail(failPct + 1)}
+            disabled={failPct >= 9}
+            aria-label="Raise failing charge"
+          >
+            +
+          </button>
           <button
             type="button"
             className={override?.connected && override.charging ? 'is-active' : ''}

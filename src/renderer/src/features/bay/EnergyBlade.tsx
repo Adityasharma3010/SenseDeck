@@ -81,6 +81,8 @@ export function EnergyBlade({
   const fadeTweenRef = useRef<gsap.core.Tween | null>(null)
   const bleedTweenRef = useRef<gsap.core.Tween | null>(null)
   const igniteTimelineRef = useRef<gsap.core.Timeline | null>(null)
+  const failTweenRef = useRef<gsap.core.Animation | null>(null)
+  const failTimerRef = useRef(0)
   const modeRef = useRef<Mode>('off')
   const lastToneRef = useRef<BladeTone>('off')
   const lastLevelRef = useRef<number | null>(null)
@@ -98,6 +100,8 @@ export function EnergyBlade({
     bleed: 0,
     base: BASE_RGB[initialBase],
     redGoal: false,
+    burst: 1,
+    failing: false,
     dirty: true
   })
 
@@ -381,6 +385,14 @@ export function EnergyBlade({
 
   const redGoal =
     mode === 'lit' && display.lit && !display.charging && display.level !== null && display.level <= 0.2
+  // 1-9%: failing ignition (visual only). 10%+ stays the steady red bleed.
+  const failing =
+    mode === 'lit' &&
+    display.lit &&
+    !display.charging &&
+    display.level !== null &&
+    display.level > 0 &&
+    display.level < 0.1
 
   // Keep the shader's base colour and red-state flag in sync with display state.
   const baseTone = baseToneFromDisplay(display)
@@ -394,12 +406,21 @@ export function EnergyBlade({
     runtime.redGoal = redGoal
     runtime.dirty = true
   }
+  if (runtime.failing !== failing) {
+    runtime.failing = failing
+    runtime.dirty = true
+  }
 
   // Bleed: climbs at 0.26/s when lit, non-charging and ≤ 20%; drains at 0.8/s
   // otherwise. Reduced motion jumps straight to the final state.
   useEffect(() => {
     bleedTweenRef.current?.kill()
     const current = runtimeRef.current.bleed
+    if (failing) {
+      // Failing bursts use the same full red as the 10% state immediately.
+      applyBleed(1)
+      return
+    }
     const target = redGoal ? 1 : 0
 
     if (reducedMotion) {
@@ -424,7 +445,161 @@ export function EnergyBlade({
     return () => {
       bleedTweenRef.current?.kill()
     }
-  }, [redGoal, reducedMotion, applyBleed])
+  }, [redGoal, failing, reducedMotion, applyBleed])
+
+  // Failing ignition (1-9%): irregular red/white-hot bursts with emitter
+  // sparks; gaps are fully dark. Reduced motion shows a static dim stub.
+  useEffect(() => {
+    const runtime = runtimeRef.current
+    if (!failing) {
+      if (failTimerRef.current) {
+        window.clearTimeout(failTimerRef.current)
+        failTimerRef.current = 0
+      }
+      failTweenRef.current?.kill()
+      failTweenRef.current = null
+      if (runtime.burst !== 1) {
+        // Smooth hand-off into the steady 10% stub (or off state).
+        if (reducedMotion || modeRef.current !== 'lit') {
+          runtime.burst = 1
+          runtime.dirty = true
+        } else {
+          const proxy = { value: runtime.burst }
+          failTweenRef.current = gsap.to(proxy, {
+            value: 1,
+            duration: 0.2,
+            ease: 'power2.out',
+            onUpdate: () => {
+              runtime.burst = proxy.value
+              runtime.dirty = true
+            },
+            onComplete: () => {
+              runtime.burst = 1
+              runtime.dirty = true
+            }
+          })
+        }
+      }
+      return
+    }
+
+    const level = display.level ?? 0
+    const u = Math.min(1, Math.max(0, (level - 0.01) / 0.08))
+
+    failTweenRef.current?.kill()
+    failTweenRef.current = null
+    if (failTimerRef.current) {
+      window.clearTimeout(failTimerRef.current)
+      failTimerRef.current = 0
+    }
+
+    if (reducedMotion) {
+      // Static dim stub, no flicker.
+      runtime.burst = 0.08
+      runtime.dirty = true
+      return
+    }
+
+    let disposed = false
+    const clearTimer = (): void => {
+      if (failTimerRef.current) {
+        window.clearTimeout(failTimerRef.current)
+        failTimerRef.current = 0
+      }
+    }
+
+    const spawnSparks = (): void => {
+      const root = rootRef.current
+      if (!root || document.hidden) return
+      const rect = root.getBoundingClientRect()
+      const x = rect.left + rect.width / 2
+      const y = rect.bottom - HILT_HEIGHT
+      const count = 2 + Math.round(u * 2 + Math.random())
+      fx.sparks(x + (Math.random() - 0.5) * 5, y, {
+        count,
+        color: Math.random() > 0.45 ? '#ff6b6b' : '#ffd0c4',
+        speed: 38 + u * 46 + Math.random() * 20,
+        spread: Math.PI * 1.3,
+        angle: -Math.PI / 2,
+        gravity: 260,
+        life: 0.34 + Math.random() * 0.25,
+        size: 1 + Math.random() * 0.5
+      })
+    }
+
+    const schedule = (): void => {
+      clearTimer()
+      if (disposed || document.hidden) return
+      const gap = (0.15 + (1 - u) * 0.75) * (0.6 + Math.random() * 0.8)
+      failTimerRef.current = window.setTimeout(startBurst, Math.max(0.05, gap) * 1000)
+    }
+
+    const startBurst = (): void => {
+      failTimerRef.current = 0
+      if (disposed || document.hidden) return
+      const dur = Math.max(0.055, (0.09 + u * 0.23) * (0.75 + Math.random() * 0.5))
+      const rise = Math.min(0.04, dur * 0.3)
+      const peak = 0.78 + Math.random() * 0.22
+      spawnSparks()
+      failTweenRef.current?.kill()
+      const proxy = { value: runtime.burst }
+      const timeline = gsap.timeline({
+        onUpdate: () => {
+          runtime.burst = proxy.value
+          runtime.dirty = true
+        },
+        onComplete: () => {
+          runtime.burst = 0
+          runtime.dirty = true
+          failTweenRef.current = null
+          schedule()
+        }
+      })
+      timeline.to(proxy, { value: peak, duration: rise, ease: 'power2.out' }, 0)
+      const rest = dur - rise
+      if (rest > 0.11 && Math.random() < 0.6) {
+        const t1 = rise + rest * 0.14
+        const dip = 0.03
+        const rec = 0.035
+        const tail = rest - rest * 0.14 - dip - rec
+        timeline.to(proxy, { value: peak * (0.18 + Math.random() * 0.2), duration: dip, ease: 'power1.in' }, t1)
+        timeline.to(proxy, { value: peak * (0.75 + Math.random() * 0.2), duration: rec, ease: 'power1.out' }, t1 + dip)
+        timeline.to(proxy, { value: 0, duration: tail, ease: 'power2.in' }, t1 + dip + rec)
+      } else {
+        timeline.to(proxy, { value: 0, duration: Math.max(0.035, rest), ease: 'power2.in' }, rise)
+      }
+      failTweenRef.current = timeline
+    }
+
+    const onVisibility = (): void => {
+      if (document.hidden) {
+        clearTimer()
+        failTweenRef.current?.kill()
+        failTweenRef.current = null
+        runtime.burst = 0
+        runtime.dirty = true
+      } else {
+        runtime.burst = 0
+        runtime.dirty = true
+        schedule()
+      }
+    }
+
+    runtime.burst = 0
+    runtime.dirty = true
+    document.addEventListener('visibilitychange', onVisibility)
+    if (!document.hidden) {
+      failTimerRef.current = window.setTimeout(startBurst, 70 + Math.random() * 110)
+    }
+
+    return () => {
+      disposed = true
+      clearTimer()
+      document.removeEventListener('visibilitychange', onVisibility)
+      failTweenRef.current?.kill()
+      failTweenRef.current = null
+    }
+  }, [failing, reducedMotion, display.level, fx])
 
   // Red state: falling light drops from the tip and hilt, plus edge crackle
   // sparks, on the existing effects canvas — only once the bleed is complete.
@@ -489,6 +664,8 @@ export function EnergyBlade({
       fadeTweenRef.current?.kill()
       bleedTweenRef.current?.kill()
       igniteTimelineRef.current?.kill()
+      failTweenRef.current?.kill()
+      if (failTimerRef.current) window.clearTimeout(failTimerRef.current)
     }
   }, [])
 
@@ -517,7 +694,6 @@ export function EnergyBlade({
       style={style}
       aria-hidden="true"
     >
-      <div className="blade-panel-wash" />
       <div className="blade-floor-glow" />
 
       {canvasHost &&
