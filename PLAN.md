@@ -248,6 +248,8 @@ gets built early.
 3. Hands-on eye check of cinematic motion stage 2 (`pulsePart`, hyperspace
    page change and dock blip, idle layer) if still pending.
 4. Then Phase 3 — Guided Full Test.
+5. Then Phase 3.5 — Feel (manual rumble, adaptive trigger modes, live preview,
+   presets, safety stops; planned, not built).
 
 **Decisions**
 - Custom title bar; idle trigger HUD in Phase 1; ring colour from battery, not
@@ -341,12 +343,14 @@ reference but is no longer rendered.
 
 ---
 
-## 4. Verified library facts (checked 2026-12-13)
+## 4. Verified library facts (checked 2026-12-13; rumble and trigger feedback re-checked 2026-12-19 against dualsense-ts 6.16.1)
 
-From the dualsense-ts 6.16.1 README and npm registry:
+From the dualsense-ts 6.16.1 `dist/` type definitions and JS, its README
+and the npm registry:
 
 | Fact | Detail |
 |---|---|
+| Version in repo | `dualsense-ts` **6.16.1** (exact pin in `package.json`). |
 | Node usage | `const controller = new Dualsense()` auto-connects and auto-reconnects. |
 | Transport | `controller.wireless` → `true` on Bluetooth. Reports survive USB↔BT switches (same device). |
 | Connection events | `controller.connection.on("change", ({ active }) => …)` |
@@ -357,9 +361,64 @@ From the dualsense-ts 6.16.1 README and npm registry:
 | Triggers | `.trigger.pressure` (0–1) and `.trigger.active`. |
 | Touchpad | Two touch points, each with `.contact`, `.x.state`, `.y.state`; `.tracker` for touch IDs; `.button` for the physical click. |
 | Motion | `gyroscope` / `accelerometer` with factory calibration applied; `orientation` gives fused pitch/yaw/roll + quaternion + `tiltRoll`; `shake` detector built in. |
-| Outputs | `lightbar.set({r,g,b})`, `playerLeds`, `mute.setLed()`, `rumble`, `trigger.feedback`, audio controls, power-save flags. |
+| Outputs | `lightbar.set({r,g,b})`, `playerLeds`, `mute.setLed()`, `rumble` (see below), `trigger.feedback` (see below), audio controls, power-save flags. |
+| Rumble | `controller.rumble(intensity)` sets both sides; `controller.left.rumble(intensity)` / `controller.right.rumble(intensity)` set one side; calling with no argument reads the current 0–1 value. `intensity` is 0–1, clamped; `true` = 1, `false` = 0. README: left = strong, low-frequency (heavy); right = lighter, high-frequency (soft). No separate "heavy" or "soft" method names. |
+| Trigger feedback | `controller.left.trigger.feedback` / `controller.right.trigger.feedback` (`TriggerFeedback`): `.set(config)`, `.reset()`, `.config`, `.effect`, `.toBytes()`. `controller.resetTriggerFeedback()` resets both. `TriggerEffect` is a string enum: `Off` "off", `Feedback` "feedback", `Weapon` "weapon", `Bow` "bow", `Galloping` "galloping", `Vibration` "vibration", `Machine` "machine". |
 | Module format | CommonJS (`dist/index.js`, no `"type": "module"`), peer dep `node-hid ^3`, N-API. |
 | Licence | LGPL-3.0. |
+
+**Rumble and trigger feedback API (re-checked 2026-12-19, dualsense-ts 6.16.1):**
+
+- **Rumble:**
+  - Methods: `controller.rumble(intensity?)`, `controller.left.rumble(intensity?)`,
+    `controller.right.rumble(intensity?)`; no argument returns the stored value.
+  - Range: `Intensity` is a number 0–1, clamped to 0–1; `true` = 1, `false` = 0.
+  - Motor mapping (README): left = stronger, lower-frequency (heavy); right =
+    lighter, higher-frequency (soft). The library does not use the words
+    "heavy" or "soft".
+  - Output path: the library's 30 Hz command loop calls
+    `controller.hid.setRumble(left, right)` (0–255 each, scaled from 0–1) and
+    writes HID report bytes 3 = right, 4 = left with
+    `PrimaryRumble | HapticRumble` + `MotorPower`. `controller.hid.setRumble`
+    and `controller.hid.releaseRumble()` are public. `setRumble(0, 0)` fades
+    out and holds rumble mode for 15 ticks (~0.5 s); `releaseRumble()` stops at
+    once. Firmware stops rumble by itself 5 s after the last rumble report.
+- **Adaptive triggers:**
+  - `controller.left.trigger.feedback` (L2) and
+    `controller.right.trigger.feedback` (R2) expose `.set(config)`,
+    `.reset()`, `.config`, `.effect`, `.toBytes()`.
+    `controller.resetTriggerFeedback()` resets both.
+  - `TriggerEffect` modes (string enum): `Off` (`"off"`), `Feedback`
+    (`"feedback"`), `Weapon` (`"weapon"`), `Bow` (`"bow"`), `Galloping`
+    (`"galloping"`), `Vibration` (`"vibration"`), `Machine` (`"machine"`).
+  - Config fields and ranges:
+    - `Off`: `{ effect: TriggerEffect.Off }` — no fields.
+    - `Feedback`: `position` 0–1, `strength` 0–1.
+    - `Weapon`: `start` 0–1, `end` 0–1 (must be after `start`), `strength` 0–1.
+    - `Bow`: `start` 0–1, `end` 0–1 (after `start`), `strength` 0–1,
+      `snapForce` 0–1.
+    - `Galloping`: `start` 0–1, `end` 0–1, `firstFoot` 0–1, `secondFoot` 0–1
+      (after `firstFoot`), `frequency` Hz 1–255.
+    - `Vibration`: `position` 0–1, `amplitude` 0–1, `frequency` Hz 1–255.
+    - `Machine`: `start` 0–1, `end` 0–1, `amplitudeA` 0–1, `amplitudeB` 0–1,
+      `frequency` Hz 1–255, `period` in tenths of a second.
+  - Output path: the 30 Hz command loop sends the 11-byte effect block with
+    `setLeftTriggerFeedback` / `setRightTriggerFeedback` when `toKey()` changes.
+    README: feedback settings are restored automatically after a reconnect
+    (the desired config is re-pushed on connect).
+- **Unverified (do not assume until checked on hardware):**
+  - No library mode is literally named "click" or "automatic trigger". Closest
+    candidates are `Weapon` (start/end snap release) for Trigger and
+    `Vibration` (repeating oscillation with frequency) for Automatic Trigger;
+    whether they feel like the planned modes is unverified.
+  - Whether `Vibration` alone covers the "Automatic Trigger" feel, or
+    `Galloping` / `Machine` fit better.
+  - Whether rumble and trigger effects behave identically on Bluetooth vs USB
+    (README notes slower BT writes; no measured latencies or steadiness).
+  - Whether trigger feedback persists indefinitely (no timeout is documented
+    in the library; assume it persists until reset or disconnect).
+  - Exact feel/linearity of the 0–1 intensity sliders and the `Weapon` snap
+    point on real triggers.
 
 **WebHID is not used** — this is a Node/Electron app; node-hid only.
 
@@ -440,6 +499,7 @@ src/
     controller/
       service.ts             Dualsense lifecycle, event wiring
       snapshot.ts            raw controller → ControllerSnapshot (pure)
+      output.ts              single output service (Phase 3, reused by Phase 3.5 Feel)
   preload/
     index.ts                 contextBridge API
     index.d.ts               window.senseDeck types
@@ -452,7 +512,8 @@ src/
       app/                   HangarShell, Dock, HangarStage, nav model
       features/
         bay/                 Phase 1 (Dashboard)
-        scan/                Phase 2+ (Test)
+        scan/                Phase 2+ (Test), Phase 3 Guided Full Test
+        feel/                Phase 3.5 (Feel) — manual outputs
         forge/               Phase 4 (Lights)
         tools/               Phase 6+
         core/                Phase 9 (Settings)
@@ -675,6 +736,7 @@ Install only when the phase starts; state the reason each time.
 | 1 | dualsense-ts, node-hid | controller HID |
 | 1 (fallback) | @electron/rebuild | only if node-hid's N-API prebuild fails |
 | 3 | — | test logic in-app; no package |
+| 3.5 | — (electron-store only if already installed for Phase 5) | Feel effects use dualsense-ts; presets stay in memory until electron-store is present |
 | 4 | gsap | lightsaber ignition / effect timelines |
 | 5 | electron-store | battery history persistence |
 | 6 | electron-store, @jitsi/robotjs | profiles; mouse mode + shortcuts |
@@ -723,7 +785,71 @@ every button, trigger range, touchpad, gyro, rumble, lights. Per-step
 Pass/Check/Skipped; summary report.
 Judgement thresholds are explicit constants, visible in the UI. Nothing is
 auto-marked Pass.
-*Note:* rumble + lights make this the first phase that writes output reports.
+*Note:* rumble + lights make this the first phase that writes output reports,
+through the single output service in `src/main/controller/` that Phase 3.5
+reuses.
+
+### Phase 3.5 — Feel
+Controller output effects, all manual and user-triggered from a Feel panel or
+scene (placement decided at phase start; no auto-start, no launch default).
+This is the first phase after Phase 3 to write output reports, so it reuses the
+Phase 3 output path: **all output goes through one main-process service in
+`src/main/controller/`** (the service owns the `Dualsense` output calls). The
+renderer sends only typed high-level intents over preload/IPC (set rumble
+intensity, set trigger mode/params, stop all, preset save/load); it never sends
+raw report bytes or HID values. The service validates and clamps every value.
+
+- **Rumble:** heavy (low-frequency motor) and soft (high-frequency motor), each
+  with an intensity slider (UI 0–100%, written as 0–1), plus a combined test
+  and a short pulse pattern. Library mapping: heavy =
+  `controller.left.rumble(0–1)`, soft = `controller.right.rumble(0–1)`;
+  combined sets both.
+- **Adaptive triggers:** separate for left (L2) and right (R2), each with a
+  mode dropdown:
+  - **Off** → `TriggerEffect.Off`.
+  - **Resistance** → `TriggerEffect.Feedback`: start position (`position` 0–1),
+    strength (`strength` 0–1).
+  - **Trigger (click at a set point)** → `TriggerEffect.Weapon`: start
+    position (`start` 0–1), end position (`end` 0–1, must be after start),
+    strength (`strength` 0–1). The library has no literal "click" mode; the
+    snap point feel is to be verified on hardware (see §4 unverified items).
+  - **Automatic Trigger (rapid repeating)** → `TriggerEffect.Vibration`: start
+    position (`position` 0–1), strength (`amplitude` 0–1), frequency
+    (`frequency` 1–255 Hz). `Vibration` has no end-position field; if an end
+    position or a different repeat feel is wanted, the library's `Galloping` /
+    `Machine` modes are the alternatives — settle this after the phase-start
+    hardware feel check.
+  - Sliders appear only for the active mode, using the fields above (start
+    position, strength, end position, frequency where the effect supports it).
+  - Library modes `Bow`, `Galloping` and `Machine` exist but are not in the
+    dropdown unless you ask to add them.
+- **Live preview:** the existing snapshot/input pipeline is untouched. The
+  on-screen L2/R2 pull visuals and button holds keep updating while any rumble
+  or trigger effect is active.
+- **Presets:** save/load a few named Feel presets (rumble intensities + L2/R2
+  trigger config). Uses `electron-store` only when that package is already
+  installed for Phase 5; otherwise presets live in memory for the session and
+  the UI says so (no fake persistence). Loading a preset only fills the
+  controls; it never starts output until the user triggers it.
+- **Safety and behaviour rules:**
+  - Rumble has a maximum continuous duration (`RUMBLE_MAX_MS`, 5 s) and
+    auto-stops at the cap; the short pulse pattern is also under the cap.
+  - Everything stops and both triggers reset to Off on controller disconnect,
+    window blur/hide, app quit, and a visible **Stop all** button. The stop
+    path sets rumble 0 (and releases rumble mode through the service) and calls
+    `feedback.reset()` on both triggers, so the library's reconnect auto-restore
+    cannot bring an effect back.
+  - Nothing starts automatically or on launch; initial state is rumble 0 and
+    both triggers Off; no default effect; presets never auto-apply.
+  - USB vs Bluetooth: output is slower and less steady over Bluetooth; see the
+    matrix rows in §10.
+  - All output is written only through the one service in
+    `src/main/controller/`; the renderer cannot send raw reports.
+*Check:* each effect (heavy rumble, soft rumble, combined, pulse pattern; L2
+and R2 in every mode) on USB and Bluetooth; live L2/R2 pull visuals and button
+holds while an effect is active; output stops and both triggers reset to Off on
+disconnect, window blur/hide, app quit and Stop all; rumble auto-stops at the
+cap; nothing starts on launch.
 
 ### Phase 4 — Lights
 Lightbar color picker, static + software-driven effects (breathing, pulse,
@@ -790,7 +916,9 @@ machine; code-signing decision left to you.
 | Buttons, sticks, triggers | ✓ | ✓ | same input reports |
 | Touchpad, gyro, accel | ✓ | ✓ | |
 | Lightbar, player LEDs, mic LED | ✓ | ✓ | BT output reports slower |
-| Rumble / adaptive triggers | ✓ | ✓ | BT update rate lower |
+| Rumble (heavy/soft sliders, combined, pulse pattern) | ✓ | ✓ | manual only; auto-stops at `RUMBLE_MAX_MS`; BT writes slower and less steady |
+| Adaptive triggers L2/R2 (Off, Resistance, Trigger, Automatic Trigger) | ✓ | ✓ | manual only; library 30 Hz output flush; BT writes slower and less steady; resets to Off on stop events |
+| Feel live preview + Stop all | ✓ | ✓ | input snapshot unchanged; Stop all clears output; triggers reset to Off |
 | Firmware / factory info | ✓ | ✓ | read after connect |
 | Audio transport | ✓ | ✗ | USB only; not used by this app |
 | Mic mute button | ✓ | ✓ | Press is reported; Windows host doesn't auto-mute |
