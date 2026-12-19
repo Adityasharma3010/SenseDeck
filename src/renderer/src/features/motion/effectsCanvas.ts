@@ -51,6 +51,16 @@ export interface ColumnOptions {
   color?: string
 }
 
+export interface TouchFingerFx {
+  slot: number
+  active: boolean
+  /** Viewport CSS pixels. */
+  x: number
+  /** Viewport CSS pixels. */
+  y: number
+  color: string
+}
+
 interface Streak {
   angle: number
   dist: number
@@ -135,9 +145,28 @@ interface JumpFx {
   streaks: JumpStreak[]
 }
 
+interface TouchTrailPoint {
+  x: number
+  y: number
+  age: number
+}
+
+interface TouchFingerState {
+  slot: number
+  active: boolean
+  x: number
+  y: number
+  color: string
+  trail: TouchTrailPoint[]
+}
+
 const TAU = Math.PI * 2
 const DEFAULT_COLOR = '#7fc8ff'
 const MAX_PARTICLES = 700
+const MAX_TOUCH_FINGERS = 2
+const MAX_TOUCH_TRAIL_POINTS = 24
+const TOUCH_TRAIL_LIFE = 0.22
+const TOUCH_TRAIL_MIN_DIST = 1.5
 
 // Quality fallback: ignore startup frames so window load, the ~3.5 s boot
 // intro and compositor warm-up never count, then require sustained motion.
@@ -208,6 +237,7 @@ export class EffectsLayer {
   private arcs: ArcFx[] = []
   private columns: ColumnFx[] = []
   private motes: Mote[] = []
+  private touchFingers: TouchFingerState[] = []
   private ambient = false
   private jump: JumpFx | null = null
 
@@ -259,6 +289,7 @@ export class EffectsLayer {
     this.paused = paused
 
     if (paused) {
+      this.touchFingers = []
       this.stopLoop()
     } else {
       // Returning from hidden/minimised: skip the first second of frames so
@@ -326,6 +357,7 @@ export class EffectsLayer {
     this.arcs = []
     this.columns = []
     this.motes = []
+    this.touchFingers = []
     this.jump = null
     this.hyperUntil = 0
   }
@@ -504,6 +536,86 @@ export class EffectsLayer {
     this.columns.push({ x, top, bottom, age: 0, life: duration, width, color })
 
     this.ensureLoop()
+  }
+
+  /**
+   * Live touchpad fingers (up to 2). Moving fingers append capped trail points;
+   * holding keeps the dot still while old trail points age out; lifting hides
+   * the dot and lets the trail fade. Reduced motion draws no trail here.
+   */
+  setTouchFingers(fingers: TouchFingerFx[]): void {
+    if (this.reduced) {
+      this.touchFingers = []
+      return
+    }
+
+    const next = new Map<number, TouchFingerState>()
+    for (const state of this.touchFingers) next.set(state.slot, state)
+    const handled = new Set<number>()
+
+    for (const finger of fingers.slice(0, MAX_TOUCH_FINGERS)) {
+      const active =
+        Boolean(finger.active) && Number.isFinite(finger.x) && Number.isFinite(finger.y)
+      let state = next.get(finger.slot)
+
+      if (!state) {
+        if (!active) continue
+        state = {
+          slot: finger.slot,
+          active: false,
+          x: 0,
+          y: 0,
+          color: finger.color,
+          trail: []
+        }
+        next.set(finger.slot, state)
+      }
+
+      const wasActive = state.active
+      state.color = finger.color
+      handled.add(finger.slot)
+
+      if (!active) {
+        state.active = false
+        continue
+      }
+
+      const moved =
+        !wasActive ||
+        state.trail.length === 0 ||
+        Math.hypot(finger.x - state.x, finger.y - state.y) >= TOUCH_TRAIL_MIN_DIST
+
+      state.active = true
+      state.x = finger.x
+      state.y = finger.y
+
+      if (moved) {
+        state.trail.push({ x: finger.x, y: finger.y, age: 0 })
+        if (state.trail.length > MAX_TOUCH_TRAIL_POINTS) {
+          state.trail.splice(0, state.trail.length - MAX_TOUCH_TRAIL_POINTS)
+        }
+      }
+    }
+
+    for (const state of next.values()) {
+      if (!handled.has(state.slot)) state.active = false
+    }
+
+    this.touchFingers = Array.from(next.values()).filter(
+      (state) => state.active || state.trail.length > 0
+    )
+
+    if (this.touchFingers.length > 0) this.ensureLoop()
+  }
+
+  /** Clears touch dots and trails (disconnect, hidden window, unmount). */
+  clearTouch(): void {
+    if (this.touchFingers.length === 0) return
+    this.touchFingers = []
+    if (!this.hasActivity()) {
+      this.draw()
+      this.stopLoop()
+    }
   }
 
   private resize = (): void => {
@@ -804,6 +916,16 @@ export class EffectsLayer {
         if (this.jump.streaks.length > budget) this.jump.streaks.length = budget
       }
     }
+
+    if (this.touchFingers.length > 0) {
+      for (const finger of this.touchFingers) {
+        for (const point of finger.trail) point.age += dt
+        finger.trail = finger.trail.filter((point) => point.age < TOUCH_TRAIL_LIFE)
+      }
+      this.touchFingers = this.touchFingers.filter(
+        (finger) => finger.active || finger.trail.length > 0
+      )
+    }
   }
 
   private hasActivity(): boolean {
@@ -815,6 +937,7 @@ export class EffectsLayer {
       this.waves.length > 0 ||
       this.arcs.length > 0 ||
       this.columns.length > 0 ||
+      this.touchFingers.length > 0 ||
       performance.now() < this.hyperUntil
     )
   }
@@ -833,6 +956,7 @@ export class EffectsLayer {
     this.drawStreaks(ctx)
     this.drawMotes(ctx)
     this.drawParticles(ctx)
+    this.drawTouch(ctx)
 
     ctx.globalCompositeOperation = 'source-over'
   }
@@ -1003,6 +1127,53 @@ export class EffectsLayer {
         ctx.fillStyle = rgba(particle.color, alpha)
         ctx.fill()
       }
+    }
+  }
+
+  private drawTouch(ctx: CanvasRenderingContext2D): void {
+    for (const finger of this.touchFingers) {
+      const { trail, color } = finger
+
+      for (let index = 1; index < trail.length; index += 1) {
+        const from = trail[index - 1]
+        const to = trail[index]
+        const life = 1 - to.age / TOUCH_TRAIL_LIFE
+        if (life <= 0) continue
+        ctx.beginPath()
+        ctx.moveTo(from.x, from.y)
+        ctx.lineTo(to.x, to.y)
+        ctx.strokeStyle = rgba(color, life * 0.42)
+        ctx.lineWidth = 1 + life * 3
+        ctx.lineCap = 'round'
+        ctx.stroke()
+      }
+
+      for (const point of trail) {
+        const life = 1 - point.age / TOUCH_TRAIL_LIFE
+        if (life <= 0) continue
+        ctx.beginPath()
+        ctx.arc(point.x, point.y, 1 + life * 2.6, 0, TAU)
+        ctx.fillStyle = rgba(color, life * 0.55)
+        ctx.fill()
+      }
+
+      if (!finger.active) continue
+
+      const glow = ctx.createRadialGradient(finger.x, finger.y, 0, finger.x, finger.y, 16)
+      glow.addColorStop(0, rgba('#ffffff', 0.95))
+      glow.addColorStop(0.22, rgba(color, 0.9))
+      glow.addColorStop(0.58, rgba(color, 0.3))
+      glow.addColorStop(1, rgba(color, 0))
+
+      ctx.fillStyle = glow
+      ctx.beginPath()
+      ctx.arc(finger.x, finger.y, 16, 0, TAU)
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(finger.x, finger.y, 3, 0, TAU)
+      ctx.fillStyle = rgba('#ffffff', 0.95)
+      ctx.fill()
     }
   }
 }

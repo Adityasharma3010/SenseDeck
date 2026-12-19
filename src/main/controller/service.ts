@@ -1,11 +1,13 @@
 import type { BrowserWindow } from 'electron'
-import { ChargeStatus, Dualsense, NodeHIDProvider } from 'dualsense-ts'
+import { ChargeStatus, Dualsense, NodeHIDProvider, type Touch } from 'dualsense-ts'
 import {
   CONTROLLER_CHANNELS,
   INITIAL_CONTROLLER_SNAPSHOT,
-  type ControllerSnapshot
+  type ControllerInputs,
+  type ControllerSnapshot,
+  type TouchPoint
 } from '../../shared/controller'
-import { buildControllerSnapshot, snapshotKey } from './snapshot'
+import { buildControllerSnapshot, neutralInputs, snapshotKey } from './snapshot'
 
 const TICK_MS = 16
 const HEARTBEAT_MS = 1000
@@ -166,8 +168,83 @@ export class ControllerService {
       lastReportAt: this.connected ? this.lastReportAt : null,
       reportRate: this.connected ? this.measuredReportRate : null,
       batteryChangedAt: this.connected ? this.batteryChangedAt : null,
-      fullAtLevel: this.connected ? this.fullAtLevel : null
+      fullAtLevel: this.connected ? this.fullAtLevel : null,
+      inputs: this.readInputs()
     })
+  }
+
+  /**
+   * Reads the library's current input state. Called from the existing 16 ms
+   * publisher tick; never changes link, battery or output state. Missing or
+   * malformed touchpad data yields neutral points instead of throwing.
+   */
+  private readInputs(): ControllerInputs {
+    const controller = this.controller
+    if (!controller || !this.connected || !this.linkFresh()) return neutralInputs()
+
+    const readTouch = (touch: Touch | undefined): TouchPoint => {
+      try {
+        if (!touch || !touch.contact?.state) return { active: false, x: 0, y: 0 }
+        const x = Number(touch.x?.state ?? 0)
+        const y = Number(touch.y?.state ?? 0)
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return { active: false, x: 0, y: 0 }
+        return { active: true, x, y }
+      } catch {
+        return { active: false, x: 0, y: 0 }
+      }
+    }
+
+    try {
+      // Use the library's radial deadzone and unit-circle clamp so diagonals
+      // cannot exceed the ring and the visual matches the reported magnitude.
+      const readStick = (analog: {
+        vector: { direction: number; magnitude: number }
+      }): { x: number; y: number } => {
+        const { direction, magnitude } = analog.vector
+        const mag = Number.isFinite(magnitude) ? Math.min(1, Math.max(0, magnitude)) : 0
+        if (mag === 0 || !Number.isFinite(direction)) return { x: 0, y: 0 }
+        return { x: Math.cos(direction) * mag, y: Math.sin(direction) * mag }
+      }
+
+      return {
+        buttons: {
+          cross: Boolean(controller.cross.state),
+          circle: Boolean(controller.circle.state),
+          square: Boolean(controller.square.state),
+          triangle: Boolean(controller.triangle.state),
+          dpadUp: Boolean(controller.dpad.up.state),
+          dpadDown: Boolean(controller.dpad.down.state),
+          dpadLeft: Boolean(controller.dpad.left.state),
+          dpadRight: Boolean(controller.dpad.right.state),
+          l1: Boolean(controller.left.bumper.state),
+          r1: Boolean(controller.right.bumper.state),
+          l3: Boolean(controller.left.analog.button.state),
+          r3: Boolean(controller.right.analog.button.state),
+          create: Boolean(controller.create.state),
+          options: Boolean(controller.options.state),
+          ps: Boolean(controller.ps.state),
+          mute: Boolean(controller.mute.state),
+          touchpad: Boolean(controller.touchpad?.button?.state)
+        },
+        triggers: {
+          l2: Number(controller.left.trigger.pressure),
+          r2: Number(controller.right.trigger.pressure)
+        },
+        sticks: {
+          left: readStick(controller.left.analog),
+          right: readStick(controller.right.analog)
+        },
+        touchpad: {
+          points: [
+            readTouch(controller.touchpad?.left),
+            readTouch(controller.touchpad?.right)
+          ]
+        }
+      }
+    } catch (error) {
+      console.error('[controller] failed to read inputs', error)
+      return neutralInputs()
+    }
   }
 
   private forcePublish = (): void => {
@@ -200,6 +277,7 @@ export class ControllerService {
         changedAt: this.connected ? this.batteryChangedAt : null,
         fullAtLevel: this.connected ? this.fullAtLevel : null
       },
+      inputs: this.readInputs(),
       updatedAt: Date.now()
     }
     const key = snapshotKey(snapshot)

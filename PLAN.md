@@ -6,7 +6,7 @@ gets built early.
 
 ---
 
-## Current status (Phase 1)
+## Current status (Phase 1 + UI redesign; Phase 2 in progress)
 
 **Done**
 - Proof gate passed over USB and Bluetooth: Electron main loads node-hid and
@@ -165,12 +165,60 @@ gets built early.
 - Blade rendering fixes (shared falloff/no rectangle, soft bleed, hilt-top
   blend, 0% off state, 1-9% failing ignition, FX launch warmup for tier 1)
   committed on `feat/cinematic-motion`; not pushed.
+- Phase 2 live inputs are partly built on `feat/cinematic-motion` (typecheck,
+  production build and fake-snapshot renderer harness pass; not yet checked on
+  hardware). Done: button holds as solid states, L2/R2 colour pull, sticks with
+  position dot and live X/Y/MAG stick panels, touchpad dots and trail, HUD.
+  Remaining: gyro/accel/orientation tilt. Snapshot/parsing changes are
+  additive and isolated to `src/shared` + `src/main`; preload/IPC, sound,
+  lightbar, battery, connection logic and FPS tier logic untouched.
+  - Snapshot gains `inputs`: 17 buttons, L2/R2 pressure, left/right stick axes
+    and two touch slots. Main quantises triggers and sticks to ~1/64 and touch
+    x/y to a 1/32 grid, so `snapshotKey` changes only on visible steps on the
+    existing 16 ms tick. Inputs are neutral while disconnected or stale; missing
+    touchpad data yields inactive points without throwing.
+  - Holds: cross, circle, square, triangle, d-pad, L1, R1, L3, R3, create,
+    options, PS, mute and touchpad click fill solid with `--lightbar`, stroke
+    `--lightbar`, press-in scale 0.94 and 12-unit lightbar drop-shadow glow;
+    instant on press and instant off on release. No pulse or flash from live
+    input (`pulsePart` stays available for the dev pill only). L3/R3 also light
+    the stick ring; blur clears held visuals until buttons release. Shoulder
+    HUD L1/R1 lamps and L2/R2 bars and percentages are live.
+  - L2/R2: `--l2-pull` / `--r2-pull` on `.scene-connected` drive a linear
+    `color-mix` fill/stroke plus two unfiltered halo copies behind each trigger
+    and the existing HUD bars; 80 ms linear smoothing, no filters; 0% matches
+    idle; release returns smoothly. Reduced motion drops the transition.
+  - Touchpad: up to two glowing lightbar-colour dots at their real touchpad
+    position on the FX canvas; moving fingers leave a capped 24-point / ~0.22 s
+    fading trail; hold keeps the dot; lift fades the trail; no touchpad data
+    shows no dots. Reduced motion shows static dots via a DOM overlay, no trail.
+  - Sticks: main reads the library's radial deadzone/unit-circle vector
+    (`analog.vector`) and rounds stick axes to 0.01 (finer than the 1/64
+    trigger steps, still low IPC); renderer clamps the offset by magnitude and
+    smooths (~45 ms follow, faster return to centre, none under reduced
+    motion). `#l3` / `#r3` caps travel ±28 SVG units (cap radius 57.193 inside
+    the 87.347-unit ring, Y inverted for SVG) and `#l3-border` / `#r3-border`
+    show a lit ring scaled by stick magnitude. L3/R3 press keeps the cap dark
+    with a thick lightbar outline + glow + press-in (not a solid fill) so the
+    offset stays visible. Each stick has a bright lightbar dot with thin dark
+    outline (same smoothed offset) and a fixed centre crosshair + connecting
+    line on its border ring, plus live X/Y/magnitude HUD panels `03 STICK L`
+    and `04 STICK R` stacked under Link/Power (mini scope with 100% and
+    deadzone rings, pressed outline; 2-decimal tabular rows; hidden when
+    disconnected; scope hidden at 1000x660, numbers shown; static in reduced
+    motion). Trails/dots clear on disconnect, hidden window, blur and reduced
+    motion; effects pause while hidden.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
   screenshot-verified. Stage 2 was checked with harness screenshots/metrics
   (not hands-on by eye) at 1200×780; the dock blip and `pulsePart` were not
   screenshot-verified.
+- Live input visuals were checked with a fake-snapshot renderer harness
+  (pressed classes, pulse wiring, trigger vars, stick offsets, touch canvas
+  drawing, missing touchpad, disconnect, no console errors), not yet hands-on
+  with a controller over USB or Bluetooth. Touchpad over Bluetooth needs an
+  explicit check (report 0x01 omits touchpad until full 0x31 reports arrive).
 - Link/Power side panels: layout and the `No link` / `--` placeholders were
   checked at 1000×660 / 1200×780 / 1920×1080; live values are not yet checked
   on hardware or across USB/BT reconnects.
@@ -181,20 +229,25 @@ gets built early.
   practice.
 
 **Known issues**
-- **UI redesign in progress**: cinematic motion stages 1 and 2 and the energy
-  blade plus sound are done; the FPS tier stayed 1 during the automated stage 2
-  checks (confirm in the dev pill during hands-on use).
-- The trigger HUD is idle until Phase 2; battery is 10% granularity; no
-  history, tray or alerts yet.
+- **UI redesign in progress**: cinematic motion stages 1 and 2, the energy
+  blade plus sound, and the first live input pieces are done; the FPS tier
+  stayed 1 during the automated checks (confirm in the dev pill during
+  hands-on use). Phase 2 gyro/accel/orientation tilt is still to come.
+- Battery is 10% granularity; no history, tray or alerts yet.
 - Lightbar colour is inferred from battery state (the real colour is not
   readable); display only, never written to the controller.
 - Session colour cache is single-controller (Phase 1); Phase 9 must key it per
   controller when `DualsenseManager` lands.
 
 **Next step**
-1. Hands-on eye check of cinematic motion stage 2 (`pulsePart`, hyperspace
-   page change and dock blip, idle layer).
-2. Then Phase 2 — live inputs.
+1. Finish the remaining Phase 2 live input piece: gyro/accel/orientation tilt
+   on the floating controller.
+2. Hands-on eye/hardware check of live input visuals (each button hold, slow
+   L2/R2 pull, touchpad hold and trail, sticks, disconnect clears everything;
+   USB and Bluetooth).
+3. Hands-on eye check of cinematic motion stage 2 (`pulsePart`, hyperspace
+   page change and dock blip, idle layer) if still pending.
+4. Then Phase 3 — Guided Full Test.
 
 **Decisions**
 - Custom title bar; idle trigger HUD in Phase 1; ring colour from battery, not

@@ -21,7 +21,7 @@ interface MotionContextValue {
   /** 0 = initial launch; every bump replays the boot intro (dev testing). */
   bootToken: number
   replayBoot: () => void
-  /** Reusable part highlight + shockwave for future live input. */
+  /** Reusable part highlight + shockwave for live input. */
   pulsePart: (partId: string) => boolean
 }
 

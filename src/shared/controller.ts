@@ -14,6 +14,59 @@ export type ChargeState =
   | 'charging-error'
   | 'unknown'
 
+export interface ControllerButtons {
+  cross: boolean
+  circle: boolean
+  square: boolean
+  triangle: boolean
+  dpadUp: boolean
+  dpadDown: boolean
+  dpadLeft: boolean
+  dpadRight: boolean
+  l1: boolean
+  r1: boolean
+  l3: boolean
+  r3: boolean
+  create: boolean
+  options: boolean
+  ps: boolean
+  mute: boolean
+  touchpad: boolean
+}
+
+export interface StickPosition {
+  /** -1..1, right positive. */
+  x: number
+  /** -1..1, up positive (library convention). */
+  y: number
+}
+
+export interface TouchPoint {
+  active: boolean
+  /** -1..1 across the touchpad, right positive. */
+  x: number
+  /** -1..1 across the touchpad, down positive. */
+  y: number
+}
+
+export interface ControllerInputs {
+  buttons: ControllerButtons
+  triggers: {
+    /** 0..1 linear pull. */
+    l2: number
+    /** 0..1 linear pull. */
+    r2: number
+  }
+  sticks: {
+    left: StickPosition
+    right: StickPosition
+  }
+  touchpad: {
+    /** Two HID touch slots; inactive slots carry zero coordinates. */
+    points: [TouchPoint, TouchPoint]
+  }
+}
+
 export interface ControllerSnapshot {
   connected: boolean
   transport: Transport | null
@@ -40,12 +93,47 @@ export interface ControllerSnapshot {
    * serial number.
    */
   bodyColor: string | null
+  /** Live inputs, neutral while disconnected or when reports are stale. */
+  inputs: ControllerInputs
   updatedAt: number
 }
 
 export interface ControllerApi {
   getState(): Promise<ControllerSnapshot>
   onState(callback: (snapshot: ControllerSnapshot) => void): () => void
+}
+
+export const NEUTRAL_INPUTS: ControllerInputs = {
+  buttons: {
+    cross: false,
+    circle: false,
+    square: false,
+    triangle: false,
+    dpadUp: false,
+    dpadDown: false,
+    dpadLeft: false,
+    dpadRight: false,
+    l1: false,
+    r1: false,
+    l3: false,
+    r3: false,
+    create: false,
+    options: false,
+    ps: false,
+    mute: false,
+    touchpad: false
+  },
+  triggers: { l2: 0, r2: 0 },
+  sticks: {
+    left: { x: 0, y: 0 },
+    right: { x: 0, y: 0 }
+  },
+  touchpad: {
+    points: [
+      { active: false, x: 0, y: 0 },
+      { active: false, x: 0, y: 0 }
+    ]
+  }
 }
 
 export const INITIAL_CONTROLLER_SNAPSHOT: ControllerSnapshot = {
@@ -62,5 +150,6 @@ export const INITIAL_CONTROLLER_SNAPSHOT: ControllerSnapshot = {
     fullAtLevel: null
   },
   bodyColor: null,
+  inputs: NEUTRAL_INPUTS,
   updatedAt: 0
 }

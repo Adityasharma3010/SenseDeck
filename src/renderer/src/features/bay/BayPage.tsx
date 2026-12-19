@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import { ControllerGraphic } from '../../components/controller/ControllerGraphic'
 import { usePresence } from '../../lib/usePresence'
+import { lightbarState } from '../../lib/lightbar'
 import { ConnectionBeam } from './ConnectionBeam'
 import { EnergyBlade } from './EnergyBlade'
 import { BayTelemetry } from './HudPanels'
@@ -15,6 +16,12 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const controller = usePresence(connected, 1100)
   const empty = usePresence(!connected)
   const [canvasHost, setCanvasHost] = useState<HTMLDivElement | null>(null)
+  const bar = lightbarState(snapshot)
+  const sceneStyle = {
+    ['--l2-pull' as string]: snapshot.inputs.triggers.l2,
+    ['--r2-pull' as string]: snapshot.inputs.triggers.r2,
+    ...(bar ? { ['--lightbar' as string]: bar.color } : {})
+  } as CSSProperties
 
   return (
     <>
@@ -47,10 +54,13 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
         )}
 
         {controller.mounted && (
-          <div className={`scene-layer scene-connected ${controller.visible ? 'is-visible' : ''}`}>
+          <div
+            className={`scene-layer scene-connected ${controller.visible ? 'is-visible' : ''}`}
+            style={sceneStyle}
+          >
             <div className="floor-shadow" aria-hidden="true" />
             {connected && snapshot.transport && <ConnectionBeam transport={snapshot.transport} />}
-            <TriggerHud />
+            <TriggerHud snapshot={snapshot} />
             <ControllerGraphic snapshot={snapshot} />
           </div>
         )}

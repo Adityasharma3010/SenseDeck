@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import type { ChargeState, ControllerSnapshot } from '../../../../shared/controller'
+import type { ReactNode } from 'react'
+import { useEffect, useState } from 'react'
+import type { ControllerSnapshot } from '../../../../shared/controller'
 import { batteryPercent, transportLabel } from '../../lib/battery'
 import { ScrambleValue } from '../motion/ScrambleValue'
+import { StickScope } from '../input/StickScope'
 
-const CHARGE_LABEL: Record<ChargeState, string> = {
+const CHARGE_LABEL: Record<ControllerSnapshot['battery']['charge'], string> = {
   charging: 'Charging',
   discharging: 'Discharging',
   full: 'Full',
@@ -71,9 +73,13 @@ function HudPanel({
         </span>
       </header>
       <div className="hud-panel-rule" aria-hidden="true" />
-      <dl className="hud-rows">{children}</dl>
+      {children}
     </section>
   )
+}
+
+function HudRows({ children }: { children: ReactNode }) {
+  return <dl className="hud-rows">{children}</dl>
 }
 
 function HudRow({ label, value }: { label: string; value: ReactNode }) {
@@ -94,24 +100,26 @@ function LinkPanel({ snapshot }: { snapshot: ControllerSnapshot }) {
 
   return (
     <HudPanel index="01" title="Link" live={connected}>
-      <HudRow label="Transport" value={connected ? transportLabel(snapshot.transport) : '--'} />
-      <HudRow label="Uptime" value={uptime === null ? '--' : formatDuration(uptime)} />
-      <HudRow
-        label="Last report"
-        value={reportAge === null ? '--' : formatReportAge(reportAge)}
-      />
-      <HudRow
-        label="Reports"
-        value={
-          snapshot.reportRate === null ? (
-            '--'
-          ) : (
-            <>
-              <ScrambleValue value={snapshot.reportRate} scramble={false} duration={0.45} />/s
-            </>
-          )
-        }
-      />
+      <HudRows>
+        <HudRow label="Transport" value={connected ? transportLabel(snapshot.transport) : '--'} />
+        <HudRow label="Uptime" value={uptime === null ? '--' : formatDuration(uptime)} />
+        <HudRow
+          label="Last report"
+          value={reportAge === null ? '--' : formatReportAge(reportAge)}
+        />
+        <HudRow
+          label="Reports"
+          value={
+            snapshot.reportRate === null ? (
+              '--'
+            ) : (
+              <>
+                <ScrambleValue value={snapshot.reportRate} scramble={false} duration={0.45} />/s
+              </>
+            )
+          }
+        />
+      </HudRows>
     </HudPanel>
   )
 }
@@ -133,41 +141,69 @@ function PowerPanel({ snapshot }: { snapshot: ControllerSnapshot }) {
 
   return (
     <HudPanel index="02" title="Power" live={connected}>
-      <HudRow label="Charge" value={charge} />
-      <HudRow
-        label="Level"
-        value={
-          percent === null ? (
-            '--'
-          ) : (
-            <>
-              <ScrambleValue value={percent} scramble={false} />%
-            </>
-          )
-        }
-      />
-      <HudRow
-        label="Full reported at"
-        value={
-          snapshot.battery.charge === 'full' && fullPercent !== null ? `${fullPercent}%` : '--'
-        }
-      />
-      <HudRow
-        label="Last change"
-        value={changedAgo === null ? '--' : `${formatAge(changedAgo)} ago`}
-      />
+      <HudRows>
+        <HudRow label="Charge" value={charge} />
+        <HudRow
+          label="Level"
+          value={
+            percent === null ? (
+              '--'
+            ) : (
+              <>
+                <ScrambleValue value={percent} scramble={false} />%
+              </>
+            )
+          }
+        />
+        <HudRow
+          label="Full reported at"
+          value={
+            snapshot.battery.charge === 'full' && fullPercent !== null ? `${fullPercent}%` : '--'
+          }
+        />
+        <HudRow
+          label="Last change"
+          value={changedAgo === null ? '--' : `${formatAge(changedAgo)} ago`}
+        />
+      </HudRows>
+    </HudPanel>
+  )
+}
+
+function StickPanel({
+  index,
+  title,
+  side,
+  pressed
+}: {
+  index: string
+  title: string
+  side: 'left' | 'right'
+  pressed: boolean
+}) {
+  return (
+    <HudPanel index={index} title={title} live>
+      <StickScope side={side} pressed={pressed} />
     </HudPanel>
   )
 }
 
 export function BayTelemetry({ snapshot }: { snapshot: ControllerSnapshot }) {
+  const connected = snapshot.connected
+  const buttons = snapshot.inputs.buttons
   return (
     <>
       <div className="bay-telemetry bay-telemetry--left">
         <LinkPanel snapshot={snapshot} />
+        {connected && (
+          <StickPanel index="03" title="Stick L" side="left" pressed={buttons.l3} />
+        )}
       </div>
       <div className="bay-telemetry bay-telemetry--right">
         <PowerPanel snapshot={snapshot} />
+        {connected && (
+          <StickPanel index="04" title="Stick R" side="right" pressed={buttons.r3} />
+        )}
       </div>
     </>
   )

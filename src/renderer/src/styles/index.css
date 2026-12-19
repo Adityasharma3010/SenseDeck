@@ -20,6 +20,18 @@
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
 }
 
+@property --l2-pull {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --r2-pull {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -396,6 +408,173 @@ button {
   filter: drop-shadow(0 20px 16px rgba(0, 0, 0, 0.72));
 }
 
+/* Live inputs: held parts, pulse flash, L2/R2 pull, stick offsets and touch dots. */
+.controller-svg .is-held {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0.94);
+  filter: drop-shadow(0 0 12px var(--lightbar, #2d7dff));
+}
+
+.controller-svg .is-held:not(g) {
+  fill: var(--lightbar, #2d7dff);
+  stroke: var(--lightbar, #2d7dff);
+}
+
+.controller-svg .is-held > * {
+  fill: var(--lightbar, #2d7dff);
+  stroke: var(--lightbar, #2d7dff);
+}
+
+/* L3/R3 press: keep the cap dark, show a thick lightbar outline + glow instead. */
+.controller-svg #l3.is-held:not(g),
+.controller-svg #r3.is-held:not(g) {
+  fill: #2d313b;
+  stroke: var(--lightbar, #2d7dff);
+  stroke-width: 9px;
+}
+
+.controller-svg #l3-border.is-held,
+.controller-svg #r3-border.is-held {
+  fill: none;
+}
+
+/* Stick position marker + fixed crosshair, drawn above the controller artwork. */
+.controller-svg .stick-marker {
+  pointer-events: none;
+}
+
+.controller-svg .stick-marker-cross {
+  fill: none;
+  stroke: rgba(232, 238, 247, 0.82);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.controller-svg .stick-marker-cross-halo {
+  fill: none;
+  stroke: rgba(4, 6, 10, 0.85);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.controller-svg .stick-marker-line {
+  stroke: var(--lightbar, #2d7dff);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.controller-svg .stick-marker-dot {
+  fill: var(--lightbar, #2d7dff);
+  stroke: #04060a;
+  stroke-width: 4;
+}
+
+/* Dev-pill pulse only; live input uses the solid held state above. */
+.controller-svg .is-pulsing:not(.is-held) {
+  filter: brightness(calc(1 + var(--part-pulse, 0) * 1.4))
+    drop-shadow(0 0 calc(var(--part-pulse, 0) * 12px) rgba(234, 246, 255, 0.9));
+}
+
+.controller-svg #l2 {
+  --trigger-pull: var(--l2-pull, 0);
+  fill: color-mix(in srgb, var(--lightbar, #2d7dff) calc(var(--trigger-pull) * 100%), #1a1c22);
+  stroke: color-mix(in srgb, var(--lightbar, #2d7dff) calc(var(--trigger-pull) * 100%), #14161a);
+}
+
+.controller-svg #r2 {
+  --trigger-pull: var(--r2-pull, 0);
+  fill: color-mix(in srgb, var(--lightbar, #2d7dff) calc(var(--trigger-pull) * 100%), #1a1c22);
+  stroke: color-mix(in srgb, var(--lightbar, #2d7dff) calc(var(--trigger-pull) * 100%), #14161a);
+}
+
+.controller-svg .trigger-glow {
+  pointer-events: none;
+  fill: var(--lightbar, #2d7dff);
+  stroke: var(--lightbar, #2d7dff);
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+}
+
+.controller-svg .trigger-glow--l2 {
+  --trigger-pull: var(--l2-pull, 0);
+}
+
+.controller-svg .trigger-glow--r2 {
+  --trigger-pull: var(--r2-pull, 0);
+}
+
+.controller-svg .trigger-glow--inner {
+  stroke-width: 6px;
+  transform: scale(1.05);
+  opacity: calc(var(--trigger-pull) * 0.5);
+}
+
+.controller-svg .trigger-glow--outer {
+  stroke-width: 10px;
+  transform: scale(1.12);
+  opacity: calc(var(--trigger-pull) * 0.25);
+}
+
+.controller-svg #l3 {
+  transform: translate(var(--l3-x, 0px), var(--l3-y, 0px));
+}
+
+.controller-svg #r3 {
+  transform: translate(var(--r3-x, 0px), var(--r3-y, 0px));
+}
+
+.controller-svg #l3.is-held {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translate(var(--l3-x, 0px), var(--l3-y, 0px)) scale(0.94);
+}
+
+.controller-svg #r3.is-held {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translate(var(--r3-x, 0px), var(--r3-y, 0px)) scale(0.94);
+}
+
+/* Subtle lit stick ring, scaled by the smoothed stick magnitude. */
+.controller-svg #l3-border {
+  stroke: color-mix(in srgb, var(--lightbar, #2d7dff) calc(var(--l3-mag, 0) * 100%), #14161a);
+}
+
+.controller-svg #r3-border {
+  stroke: color-mix(in srgb, var(--lightbar, #2d7dff) calc(var(--r3-mag, 0) * 100%), #14161a);
+}
+
+.controller-svg #l3-border.is-held,
+.controller-svg #r3-border.is-held {
+  stroke: var(--lightbar, #2d7dff);
+}
+
+.touch-static-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.touch-dot-static {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    #ffffff 0%,
+    var(--dot-color, #7fc8ff) 38%,
+    transparent 72%
+  );
+  box-shadow: 0 0 14px var(--dot-color, #7fc8ff);
+}
+
 /* Charging lightbar pulse. Scoped to the prepared SVG's class. */
 @keyframes lightbarPulse {
   0%,
@@ -559,6 +738,12 @@ button {
   border-radius: 50%;
 }
 
+.hud-lamp.is-active {
+  border-color: var(--lightbar, #7fc8ff);
+  background: var(--lightbar, #7fc8ff);
+  box-shadow: 0 0 6px var(--lightbar, #7fc8ff);
+}
+
 .hud-bar {
   width: 5.1cqw;
   height: 3px;
@@ -571,12 +756,12 @@ button {
   display: block;
   height: 100%;
   border-radius: 99px;
-  background: var(--accent);
-  box-shadow: 0 0 5px var(--accent-soft);
+  background: var(--lightbar, var(--accent));
+  box-shadow: 0 0 5px color-mix(in srgb, var(--lightbar, var(--accent)) 55%, transparent);
 }
 
 .hud-pct {
-  min-width: 14px;
+  min-width: 26px;
   text-align: right;
   font-size: 10px;
   color: rgba(135, 148, 168, 0.85);
@@ -802,6 +987,85 @@ button {
 
 .hud-panel.is-idle .hud-row dd {
   color: rgba(232, 238, 247, 0.52);
+}
+
+.bay-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stick-scope-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 10px;
+}
+
+.stick-scope {
+  width: 64px;
+  height: 64px;
+  display: block;
+  overflow: visible;
+}
+
+.stick-scope-ring {
+  fill: rgba(4, 8, 14, 0.5);
+  stroke: rgba(126, 190, 255, 0.26);
+  stroke-width: 1;
+}
+
+.stick-scope-deadzone {
+  fill: none;
+  stroke: rgba(126, 190, 255, 0.2);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.stick-scope-cross {
+  stroke: rgba(126, 190, 255, 0.18);
+  stroke-width: 1;
+}
+
+.stick-scope-line {
+  stroke: var(--lightbar, #2d7dff);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+
+.stick-scope-dot {
+  fill: var(--lightbar, #2d7dff);
+  stroke: #04060a;
+  stroke-width: 1.4;
+}
+
+.stick-scope.is-pressed .stick-scope-ring {
+  stroke: var(--lightbar, #2d7dff);
+  stroke-width: 3;
+}
+
+.stick-rows {
+  gap: 5px;
+}
+
+/* Keep the stick-panel header on one line at the 1000 px minimum width. */
+.hud-panel-head {
+  gap: 6px;
+}
+
+.hud-panel-head h2 {
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+.hud-panel-state {
+  letter-spacing: 0.05em;
+}
+
+@media (max-width: 1040px) and (max-height: 700px) {
+  .stick-scope-wrap {
+    display: none;
+  }
 }
 
 @media (max-width: 960px) {
@@ -1371,7 +1635,11 @@ kbd {
 /* The connect/disconnect scenes own their own timeline, so the wrapper
    crossfade runs longer than the default scene fade. */
 .scene-connected {
-  transition: opacity 900ms ease, transform 900ms ease;
+  transition:
+    opacity 900ms ease,
+    transform 900ms ease,
+    --l2-pull 80ms linear,
+    --r2-pull 80ms linear;
 }
 
 .fx-canvas {
