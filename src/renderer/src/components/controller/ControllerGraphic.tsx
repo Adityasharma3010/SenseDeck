@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useRef, type CSSProperties, type RefObject } from 'react'
 import gsap from 'gsap'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import { lightbarState } from '../../lib/lightbar'
@@ -22,6 +22,8 @@ interface ControllerGraphicProps {
   variant?: ControllerGraphicVariant
   /** Scan only: part outline states from partStates.ts. */
   partStates?: PartStateMap
+  /** Scan only: host element for direct CSS-variable writes (e.g. --l2-pull). */
+  graphicHostRef?: RefObject<HTMLDivElement | null>
 }
 
 /**
@@ -32,10 +34,17 @@ interface ControllerGraphicProps {
 export function ControllerGraphic({
   snapshot,
   variant = 'bay',
-  partStates
+  partStates,
+  graphicHostRef
 }: ControllerGraphicProps) {
   if (variant === 'scan') {
-    return <ScanControllerGraphic snapshot={snapshot} partStates={partStates} />
+    return (
+      <ScanControllerGraphic
+        snapshot={snapshot}
+        partStates={partStates}
+        graphicHostRef={graphicHostRef}
+      />
+    )
   }
   return <BayControllerGraphic snapshot={snapshot} />
 }
@@ -120,10 +129,12 @@ function BayControllerGraphic({ snapshot }: { snapshot: ControllerSnapshot }) {
  */
 function ScanControllerGraphic({
   snapshot,
-  partStates
+  partStates,
+  graphicHostRef
 }: {
   snapshot: ControllerSnapshot
   partStates?: PartStateMap
+  graphicHostRef?: RefObject<HTMLDivElement | null>
 }) {
   const [choice] = useControllerArtChoice()
   const art = resolveArt(choice, snapshot.bodyColor)
@@ -142,7 +153,7 @@ function ScanControllerGraphic({
   }, [svg, partStates])
 
   return (
-    <div className="scan-controller">
+    <div className="scan-controller" ref={graphicHostRef}>
       <div
         ref={hostRef}
         className="controller-svg is-xray"

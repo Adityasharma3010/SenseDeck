@@ -274,8 +274,16 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
       run.complete = true
       setPhase('awaiting-user')
       commit(true)
-    } else if (changed || reportModeChanged) {
+    } else if (reportModeChanged) {
       commit(true)
+    } else if (changed) {
+      if (run.stepId === 'triggers') {
+        // Live trigger values: throttled to ~10 Hz, never one commit per snapshot.
+        dirtyRef.current = true
+        commit(false)
+      } else {
+        commit(true)
+      }
     } else {
       dirtyRef.current = true
     }
@@ -311,26 +319,18 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     return () => window.clearInterval(id)
   }, [activeStep, phase, sampleDrift, commit, setPhase])
 
-  // Interruption on window blur or hidden window; output steps also stop output.
+  // Window blur or a hidden window interrupts output steps only and stops
+  // output. Input steps are interrupted only by a link drop or transport change.
   useEffect(() => {
-    if (!activeStep) return
-    const outputStep = activeStep === 'rumble' || activeStep === 'lights'
+    if (activeStep !== 'rumble' && activeStep !== 'lights') return
     const onBlur = (): void => {
-      if (outputStep) {
-        stopOutput()
-        interruptActive()
-      } else {
-        interruptActive()
-      }
+      stopOutput()
+      interruptActive()
     }
     const onVisibility = (): void => {
       if (document.hidden) {
-        if (outputStep) {
-          stopOutput()
-          interruptActive()
-        } else {
-          interruptActive()
-        }
+        stopOutput()
+        interruptActive()
       }
     }
     window.addEventListener('blur', onBlur)

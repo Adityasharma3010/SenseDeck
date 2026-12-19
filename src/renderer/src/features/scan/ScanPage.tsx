@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import {
   TEST_STEP_IDS,
@@ -128,6 +128,27 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const reportMode = snapshot.inputs.reportMode
   const test = useGuidedTest(snapshot)
   const [showSummary, setShowSummary] = useState(false)
+  const scanHostRef = useRef<HTMLDivElement | null>(null)
+  const lastPullRef = useRef({ l2: -1, r2: -1 })
+
+  // Live L2/R2 pull on the X-ray: same CSS custom-property mechanism as Bay,
+  // written straight to the SVG host so ScanStage still skips snapshot ticks.
+  useEffect(() => {
+    const host = scanHostRef.current
+    if (!host) return
+    const raw = snapshot.connected ? snapshot.inputs.triggers : { l2: 0, r2: 0 }
+    const l2 = Number.isFinite(raw.l2) ? Math.min(1, Math.max(0, raw.l2)) : 0
+    const r2 = Number.isFinite(raw.r2) ? Math.min(1, Math.max(0, raw.r2)) : 0
+    const prev = lastPullRef.current
+    if (prev.l2 !== l2) {
+      host.style.setProperty('--l2-pull', String(l2))
+      prev.l2 = l2
+    }
+    if (prev.r2 !== r2) {
+      host.style.setProperty('--r2-pull', String(r2))
+      prev.r2 = r2
+    }
+  }, [snapshot.connected, snapshot.inputs.triggers])
 
   const canStart = snapshot.connected && test.phase === 'idle'
   const canRecord =
@@ -260,7 +281,11 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
           </section>
         </div>
 
-        <ScanStage snapshot={snapshot} partStates={test.partStates} />
+        <ScanStage
+          snapshot={snapshot}
+          partStates={test.partStates}
+          graphicHostRef={scanHostRef}
+        />
       </div>
 
       {showSummary && (

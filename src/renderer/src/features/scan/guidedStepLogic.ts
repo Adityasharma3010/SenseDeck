@@ -16,6 +16,7 @@ import {
   BUTTON_DEFINITIONS,
   DRIFT_MOVE_TOLERANCE,
   STICK_DIRECTIONS,
+  TRIGGER_ACTIVE_LIVE_MIN,
   areButtonsComplete,
   canRecordStep,
   classifyButtonList,
@@ -33,10 +34,12 @@ import {
   evaluateTouchpad,
   evaluateTriggers,
   gyroTiltRanges,
+  gyroMotionObserved,
   isBluetoothLimited,
   isReportModeUnresolved,
   requiredButtonKeys,
   stickRadialMagnitude,
+  triggerLiveState,
   triggersComplete,
   updateGyroTrack,
   updateStickPeaks,
@@ -50,6 +53,7 @@ import {
   type StickRangeDirectionResult,
   type StickRangePeaks,
   type TouchpadTrack,
+  type TriggerLiveState,
   type TriggersTrack
 } from './measurements'
 import type { ControllerPartId, PartState, PartStateMap } from './partStates'
@@ -109,8 +113,10 @@ export interface OutputRunState {
 export interface BluetoothRunState {
   /** Manual items checked by the user. */
   items: BluetoothCheckItems
-  /** Live observation of inputs streaming during the check. */
+  /** Live observation: true only after a real input has been observed. */
   streaming: { buttons: boolean; touchpadSurface: boolean; motion: boolean }
+  /** Motion track used to detect gyro/tilt change beyond the existing Check level. */
+  motionTrack: GyroTrack
 }
 
 export function createOutputRunState(): OutputRunState {
@@ -126,7 +132,8 @@ export function createOutputRunState(): OutputRunState {
 export function createBluetoothRunState(): BluetoothRunState {
   return {
     items: {},
-    streaming: { buttons: false, touchpadSurface: false, motion: false }
+    streaming: { buttons: false, touchpadSurface: false, motion: false },
+    motionTrack: createGyroTrack()
   }
 }
 
@@ -161,8 +168,24 @@ export interface GuidedLiveView {
     outcome: TestOutcome
   }
   triggers?: {
-    l2: { peak: number; end: number | null; armed: boolean; released: boolean; outcome: TestOutcome }
-    r2: { peak: number; end: number | null; armed: boolean; released: boolean; outcome: TestOutcome }
+    l2: {
+      current: number
+      peak: number
+      end: number | null
+      armed: boolean
+      released: boolean
+      state: TriggerLiveState
+      outcome: TestOutcome
+    }
+    r2: {
+      current: number
+      peak: number
+      end: number | null
+      armed: boolean
+      released: boolean
+      state: TriggerLiveState
+      outcome: TestOutcome
+    }
     outcome: TestOutcome
   }
   touchpad?: {
@@ -387,8 +410,12 @@ export function buildGuidedPartStates(run: ActiveRun, phase: GuidedPhase): PartS
       } else if (track.released) {
         const state = partStateForOutcome(classifyTrigger(track))
         if (state) setPart(map, partId, state)
-      } else if (track.armed) {
+      } else if (track.current > TRIGGER_ACTIVE_LIVE_MIN) {
+        // Live pull: only the boundary crossing changes the map.
         setPart(map, partId, 'active')
+      } else if (run.complete) {
+        const state = partStateForOutcome(classifyTrigger(track))
+        if (state) setPart(map, partId, state)
       }
     }
     return map
@@ -482,6 +509,35 @@ export function buildGuidedPartStates(run: ActiveRun, phase: GuidedPhase): PartS
     return map
   }
 
+  if (run.stepId === 'bluetooth-check') {
+    const limited = isBluetoothLimited(run.transport, run.reportMode)
+    for (const def of BUTTON_DEFINITIONS) {
+      const partId = def.partId as ControllerPartId
+      if (skipped) {
+        if (!(limited && def.key === 'mute')) setPart(map, partId, 'skipped')
+        continue
+      }
+      if (def.key === 'mute' && limited) {
+        setPart(map, partId, 'unavailable')
+        continue
+      }
+      if (run.releasedSeen.has(def.key)) setPart(map, partId, 'pass')
+      else if (run.pressedSeen.has(def.key)) setPart(map, partId, 'active')
+    }
+    if (skipped) {
+      setPart(map, 'left-grip', 'skipped')
+      setPart(map, 'right-grip', 'skipped')
+    } else {
+      if (run.pressedSeen.has('touchpad')) setPart(map, 'touchpad', 'active')
+      if (run.bluetooth.streaming.touchpadSurface) setPart(map, 'touchpad', 'pass')
+      if (run.bluetooth.streaming.motion) {
+        setPart(map, 'left-grip', 'pass')
+        setPart(map, 'right-grip', 'pass')
+      }
+    }
+    return map
+  }
+
   return map
 }
 
@@ -551,8 +607,24 @@ export function buildGuidedLive(run: ActiveRun, phase: GuidedPhase): GuidedLiveV
     return {
       ...base,
       triggers: {
-        l2: { peak: l2.peak, end: l2.end, armed: l2.armed, released: l2.released, outcome: classifyTrigger(l2) },
-        r2: { peak: r2.peak, end: r2.end, armed: r2.armed, released: r2.released, outcome: classifyTrigger(r2) },
+        l2: {
+          current: l2.current,
+          peak: l2.peak,
+          end: l2.end,
+          armed: l2.armed,
+          released: l2.released,
+          state: triggerLiveState(l2),
+          outcome: classifyTrigger(l2)
+        },
+        r2: {
+          current: r2.current,
+          peak: r2.peak,
+          end: r2.end,
+          armed: r2.armed,
+          released: r2.released,
+          state: triggerLiveState(r2),
+          outcome: classifyTrigger(r2)
+        },
         outcome: evaluateTriggers(run.triggers)
       }
     }
@@ -910,9 +982,10 @@ export function stepInputsChanged(
   }
   if (run.stepId === 'triggers') {
     run.samples += 1
-    const changed =
-      updateTriggerTrack(run.triggers.l2, inputs.triggers.l2, nowMs) ||
-      updateTriggerTrack(run.triggers.r2, inputs.triggers.r2, nowMs)
+    // Update both triggers every sample: no short-circuit skipping R2.
+    const changedL = updateTriggerTrack(run.triggers.l2, inputs.triggers.l2, nowMs)
+    const changedR = updateTriggerTrack(run.triggers.r2, inputs.triggers.r2, nowMs)
+    const changed = changedL || changedR
     const sig = `${classifyTrigger(run.triggers.l2)},${classifyTrigger(run.triggers.r2)}`
     const sigChanged = sig !== run.triggersSig
     if (sigChanged) run.triggersSig = sig
@@ -938,17 +1011,36 @@ export function stepInputsChanged(
     return { changed: changed || sigChanged, completed: false }
   }
   if (run.stepId === 'bluetooth-check') {
-    // Observe which inputs are actually streaming during the check.
+    // Cells stay Waiting until a real input is observed. Buttons: any button
+    // press seen. Touchpad: a touch contact seen. Motion: gyro or tilt change
+    // beyond the existing GYRO Check level.
     const before =
       `${+run.bluetooth.streaming.buttons}${+run.bluetooth.streaming.touchpadSurface}${+run.bluetooth.streaming.motion}`
-    if (Object.values(inputs.buttons).some(Boolean)) run.bluetooth.streaming.buttons = true
-    if (inputs.touchpad.points.some((point) => point.active)) {
-      run.bluetooth.streaming.touchpadSurface = true
+    let changed = false
+    const buttons = inputs.buttons
+    for (const def of BUTTON_DEFINITIONS) {
+      const pressed = Boolean(buttons[def.key])
+      if (pressed) {
+        if (!run.pressedSeen.has(def.key)) {
+          run.pressedSeen.add(def.key)
+          run.samples += 1
+          changed = true
+        }
+      } else if (run.pressedSeen.has(def.key) && !run.releasedSeen.has(def.key)) {
+        run.releasedSeen.add(def.key)
+        changed = true
+      }
     }
-    if (inputs.motion.available) run.bluetooth.streaming.motion = true
+    const wasSeen = run.touchpad.seen
+    updateTouchpadTrack(run.touchpad, inputs.touchpad.points)
+    if (wasSeen !== run.touchpad.seen) changed = true
+    if (inputs.motion.available) updateGyroTrack(run.bluetooth.motionTrack, inputs.motion)
+    if (run.pressedSeen.size > 0) run.bluetooth.streaming.buttons = true
+    if (run.touchpad.seen) run.bluetooth.streaming.touchpadSurface = true
+    if (gyroMotionObserved(run.bluetooth.motionTrack)) run.bluetooth.streaming.motion = true
     const after =
       `${+run.bluetooth.streaming.buttons}${+run.bluetooth.streaming.touchpadSurface}${+run.bluetooth.streaming.motion}`
-    return { changed: before !== after, completed: false }
+    return { changed: changed || before !== after, completed: false }
   }
   return { changed: false, completed: false }
 }

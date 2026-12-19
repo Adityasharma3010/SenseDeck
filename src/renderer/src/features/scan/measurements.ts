@@ -380,7 +380,12 @@ export function evaluateStickDrift(maxima: StickDriftMax): TestOutcome {
 /** Trigger must stay <= Check end this long to count as settled after release. */
 export const TRIGGER_RELEASE_SETTLE_MS = 150
 
+/** Live X-ray parts show 'active' while the trigger's current pull is above this. */
+export const TRIGGER_ACTIVE_LIVE_MIN = 0.02
+
 export interface TriggerTrack {
+  /** Latest live trigger value, 0..1, for the live readout. */
+  current: number
   peak: number
   /** True once peak reached the Check peak level. */
   armed: boolean
@@ -399,6 +404,7 @@ export interface TriggersTrack {
 }
 
 const emptyTriggerTrack = (): TriggerTrack => ({
+  current: 0,
   peak: 0,
   armed: false,
   lowSince: null,
@@ -424,12 +430,14 @@ function clamp01(value: number): number {
 export function updateTriggerTrack(track: TriggerTrack, rawValue: number, nowMs: number): boolean {
   const value = clamp01(rawValue)
   const now = Number.isFinite(nowMs) ? nowMs : 0
+  const beforeCurrent = track.current
   const beforePeak = track.peak
   const beforeArmed = track.armed
   const beforeSettled = track.settled
   const beforeReleased = track.released
   const beforeEnd = track.end
 
+  track.current = value
   if (value > track.peak) track.peak = value
   if (track.peak >= TRIGGER_RANGE_THRESHOLDS.check.peakMin) track.armed = true
 
@@ -455,6 +463,7 @@ export function updateTriggerTrack(track: TriggerTrack, rawValue: number, nowMs:
   }
 
   return (
+    beforeCurrent !== track.current ||
     beforePeak !== track.peak ||
     beforeArmed !== track.armed ||
     beforeSettled !== track.settled ||
@@ -487,6 +496,28 @@ export function classifyTrigger(trigger: Pick<TriggerTrack, 'peak' | 'end'>): Te
 
 export function evaluateTriggers(track: TriggersTrack): TestOutcome {
   return worstOutcome([classifyTrigger(track.l2), classifyTrigger(track.r2)])
+}
+
+export type TriggerLiveState = 'pull' | 'release' | 'done'
+
+/** Live display state for one trigger during the trigger step. */
+export function triggerLiveState(track: Pick<TriggerTrack, 'released' | 'armed'>): TriggerLiveState {
+  if (track.released) return 'done'
+  return track.armed ? 'release' : 'pull'
+}
+
+/** True when motion change clears the existing GYRO Check level (any axis or tilt range). */
+export function gyroMotionObserved(track: GyroTrack): boolean {
+  if (!track.motionAvailable) return false
+  const { pitchRange, rollRange } = gyroTiltRanges(track)
+  const minAxis = GYRO_THRESHOLDS.check.axisPeakMin
+  return (
+    track.gyroPeak.x >= minAxis ||
+    track.gyroPeak.y >= minAxis ||
+    track.gyroPeak.z >= minAxis ||
+    pitchRange >= TILT_RANGE_THRESHOLDS.check.rangeMin ||
+    rollRange >= TILT_RANGE_THRESHOLDS.check.rangeMin
+  )
 }
 
 /* ---------- touchpad ---------- */

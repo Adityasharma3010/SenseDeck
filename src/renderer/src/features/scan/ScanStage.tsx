@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, type RefObject } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import { ControllerGraphic } from '../../components/controller/ControllerGraphic'
 import type { PartState, PartStateMap } from './partStates'
@@ -15,10 +15,12 @@ const LEGEND: ReadonlyArray<readonly [PartState, string]> = [
 
 function ScanStageView({
   snapshot,
-  partStates
+  partStates,
+  graphicHostRef
 }: {
   snapshot: ControllerSnapshot
   partStates?: PartStateMap
+  graphicHostRef?: RefObject<HTMLDivElement | null>
 }) {
   return (
     <section
@@ -31,7 +33,12 @@ function ScanStageView({
       </div>
 
       <div className="scan-viewport">
-        <ControllerGraphic snapshot={snapshot} variant="scan" partStates={partStates} />
+        <ControllerGraphic
+          snapshot={snapshot}
+          variant="scan"
+          partStates={partStates}
+          graphicHostRef={graphicHostRef}
+        />
       </div>
 
       <ul className="scan-legend" aria-label="Part outline key">

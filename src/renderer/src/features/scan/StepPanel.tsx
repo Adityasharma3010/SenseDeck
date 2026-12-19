@@ -133,12 +133,15 @@ export const StepPanel = memo(function StepPanel({
   live,
   onRunOutput,
   onConfirmOutput,
-  onToggleBluetooth
+  onToggleBluetooth,
+  showBluetoothChecklist = true
 }: {
   live: GuidedLiveView
   onRunOutput: (effectId: OutputEffectId) => void
   onConfirmOutput: (effectId: OutputEffectId, confirm: OutputConfirm) => void
   onToggleBluetooth: (itemId: BluetoothCheckItemId) => void
+  /** Bluetooth check: show the manual checklist (default shown). */
+  showBluetoothChecklist?: boolean
 }) {
   const copy = STEP_COPY[live.stepId]
   const requiredCount = live.buttons?.required ?? 0
@@ -293,17 +296,21 @@ export const StepPanel = memo(function StepPanel({
         <div className="stick-tables">
           {(['l2', 'r2'] as const).map((side) => {
             const entry = live.triggers![side]
+            const pct = Math.round(entry.current * 100)
             return (
               <div key={side} className="stick-table">
                 <h3>{side.toUpperCase()}</h3>
-                <div className={`drift-value trigger-value ${triggerClass(entry.peak, entry.end)}`}>
-                  <span>Peak</span>
-                  <strong>{entry.peak.toFixed(2)}</strong>
-                  <span>
-                    End {entry.end === null ? '—' : entry.end.toFixed(2)} ·{' '}
-                    {entry.released ? 'released' : entry.armed ? 'release to 0' : 'pull to 1'}
-                  </span>
-                  <em>{entry.released ? entry.outcome : entry.armed ? 'pulled' : 'waiting'}</em>
+                <div
+                  className={`drift-value trigger-value ${triggerClass(entry.peak, entry.end)}`}
+                  data-state={entry.state}
+                >
+                  <span>Current</span>
+                  <strong>{pct}%</strong>
+                  <div className="trigger-bar" aria-hidden="true">
+                    <span style={{ width: `${pct}%` }} />
+                  </div>
+                  <span>Peak {entry.peak.toFixed(2)}</span>
+                  <em>{entry.state}</em>
                 </div>
               </div>
             )
@@ -494,34 +501,39 @@ export const StepPanel = memo(function StepPanel({
       {live.stepId === 'bluetooth-check' && live.bluetooth && (
         <div className="bluetooth-check-panel">
           <div className="drift-values">
-            <div className={`drift-value ${live.bluetooth.streaming.buttons ? 'is-pass' : ''}`}>
-              <span>Buttons streaming</span>
-              <strong>{live.bluetooth.streaming.buttons ? 'Yes' : 'No'}</strong>
-            </div>
-            <div className={`drift-value ${live.bluetooth.streaming.touchpadSurface ? 'is-pass' : ''}`}>
-              <span>Touchpad surface</span>
-              <strong>{live.bluetooth.streaming.touchpadSurface ? 'Yes' : 'No'}</strong>
-            </div>
-            <div className={`drift-value ${live.bluetooth.streaming.motion ? 'is-pass' : ''}`}>
-              <span>Motion</span>
-              <strong>{live.bluetooth.streaming.motion ? 'Yes' : 'No'}</strong>
-            </div>
+            {(
+              [
+                ['buttons', 'Buttons', live.bluetooth.streaming.buttons],
+                ['touchpadSurface', 'Touchpad surface', live.bluetooth.streaming.touchpadSurface],
+                ['motion', 'Motion', live.bluetooth.streaming.motion]
+              ] as const
+            ).map(([key, label, seen]) => (
+              <div
+                key={key}
+                className={`drift-value ${seen ? 'is-pass' : ''}`}
+                data-state={seen ? 'seen' : 'waiting'}
+              >
+                <span>{label}</span>
+                <strong>{seen ? 'Seen' : 'Waiting'}</strong>
+              </div>
+            ))}
           </div>
           <div className="check-list">
-            {BLUETOOTH_CHECK_ITEMS.map((item) => {
-              const checked = Boolean(live.bluetooth!.items[item.id])
-              return (
-                <label key={item.id} className="check-item" data-checked={checked}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={live.phase === 'recorded'}
-                    onChange={() => onToggleBluetooth(item.id)}
-                  />
-                  <span>{item.label}</span>
-                </label>
-              )
-            })}
+            {showBluetoothChecklist &&
+              BLUETOOTH_CHECK_ITEMS.map((item) => {
+                const checked = Boolean(live.bluetooth!.items[item.id])
+                return (
+                  <label key={item.id} className="check-item" data-checked={checked}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={live.phase === 'recorded'}
+                      onChange={() => onToggleBluetooth(item.id)}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                )
+              })}
           </div>
         </div>
       )}
@@ -699,7 +711,9 @@ export const StepPanel = memo(function StepPanel({
 
       {live.interrupted && (
         <p className="step-interrupt" role="status">
-          Interrupted — link dropped, transport changed, or window lost focus. Record cannot pass.
+          {live.stepId === 'rumble' || live.stepId === 'lights'
+            ? 'Interrupted — link dropped, transport changed, or window lost focus. Record cannot pass.'
+            : 'Interrupted — link dropped or transport changed. Record cannot pass.'}
         </p>
       )}
     </section>

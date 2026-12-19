@@ -469,6 +469,21 @@
 
 .drift-value strong { font-size: 12px; color: #e6eefb; }
 .drift-value em { font-style: normal; text-transform: uppercase; letter-spacing: 0.08em; }
+
+.trigger-bar {
+  height: 4px;
+  background: rgba(126, 190, 255, 0.12);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.trigger-bar span {
+  display: block;
+  height: 100%;
+  background: var(--wire);
+  transition: none;
+  animation: none;
+}
 .drift-value.is-pass strong,
 .drift-value.is-pass em { color: var(--ok); }
 .drift-value.is-check strong,
@@ -943,6 +958,69 @@
   [data-part-state='skipped'],
   [data-part-state='skipped'] *:not([data-part-state])
 ) {
+  fill: rgba(135, 148, 168, 0.04);
+  stroke: rgba(135, 148, 168, 0.42);
+  stroke-width: 2;
+  stroke-dasharray: 2 7;
+  filter: none;
+}
+
+/* ---------- X-ray L2/R2 live pull (same --l2-pull / --r2-pull vars as Bay) ---------- */
+
+/* ID selectors beat the Bay `.controller-svg #l2` rule so the X-ray shell and
+   pull fill apply here; fill moves with the pull, stroke stays the outline. */
+.controller-svg.is-xray #l2 {
+  fill: color-mix(in srgb, var(--wire) calc(var(--l2-pull, 0) * 65%), rgba(10, 20, 35, 0.64));
+  stroke: rgba(127, 200, 255, 0.36);
+  stroke-width: 2.25;
+}
+
+.controller-svg.is-xray #r2 {
+  fill: color-mix(in srgb, var(--wire) calc(var(--r2-pull, 0) * 65%), rgba(10, 20, 35, 0.64));
+  stroke: rgba(127, 200, 255, 0.36);
+  stroke-width: 2.25;
+}
+
+/* State outline stays on top of the pull fill; the fill remains the pull value. */
+.controller-svg.is-xray #l2[data-part-state='active'],
+.controller-svg.is-xray #r2[data-part-state='active'] {
+  stroke: var(--wire);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 5px rgba(127, 200, 255, 0.55));
+}
+
+.controller-svg.is-xray #l2[data-part-state='pass'],
+.controller-svg.is-xray #r2[data-part-state='pass'] {
+  stroke: var(--ok);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 5px rgba(61, 220, 151, 0.5));
+}
+
+.controller-svg.is-xray #l2[data-part-state='check'],
+.controller-svg.is-xray #r2[data-part-state='check'] {
+  stroke: var(--warn);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 5px rgba(255, 176, 32, 0.45));
+}
+
+.controller-svg.is-xray #l2[data-part-state='fail'],
+.controller-svg.is-xray #r2[data-part-state='fail'] {
+  stroke: var(--danger);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 5px rgba(255, 90, 95, 0.45));
+}
+
+.controller-svg.is-xray #l2[data-part-state='unavailable'],
+.controller-svg.is-xray #r2[data-part-state='unavailable'] {
+  fill: rgba(135, 148, 168, 0.08);
+  stroke: rgba(135, 148, 168, 0.72);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 5;
+  filter: none;
+}
+
+.controller-svg.is-xray #l2[data-part-state='skipped'],
+.controller-svg.is-xray #r2[data-part-state='skipped'] {
   fill: rgba(135, 148, 168, 0.04);
   stroke: rgba(135, 148, 168, 0.42);
   stroke-width: 2;
