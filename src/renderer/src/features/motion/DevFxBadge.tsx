@@ -7,6 +7,7 @@ import {
 } from '../../lib/bladeDisplay'
 
 const LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+const PULSE_PARTS = ['cross', 'touchpad', 'l2', 'l1', 'l3']
 
 /**
  * Dev-only strip: current measured frame rate and the particle tier the
@@ -16,16 +17,19 @@ const LEVELS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
  */
 export function DevFxBadge({
   engine,
-  onReplay
+  onReplay,
+  onPulsePart
 }: {
   engine: EffectsLayer
   onReplay: () => void
+  onPulsePart?: (partId: string) => boolean
 }) {
   const [stats, setStats] = useState(() => engine.getStats())
   const [override, setOverride] = useState<DevBladeOverride | null>(() =>
     import.meta.env.DEV ? getDevBladeOverride() : null
   )
   const [failPct, setFailPct] = useState(1)
+  const [pulseIndex, setPulseIndex] = useState(0)
 
   useEffect(() => {
     const timer = window.setInterval(() => setStats(engine.getStats()), 500)
@@ -61,6 +65,17 @@ export function DevFxBadge({
       <button type="button" onClick={onReplay}>
         Replay boot
       </button>
+      {onPulsePart && (
+        <button
+          type="button"
+          onClick={() => {
+            onPulsePart(PULSE_PARTS[pulseIndex])
+            setPulseIndex((index) => (index + 1) % PULSE_PARTS.length)
+          }}
+        >
+          Pulse {PULSE_PARTS[pulseIndex]}
+        </button>
+      )}
       <span className="dev-fx-hint">Ctrl+Shift+B</span>
 
       {import.meta.env.DEV && (

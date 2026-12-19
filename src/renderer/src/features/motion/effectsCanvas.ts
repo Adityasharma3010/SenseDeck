@@ -106,6 +106,35 @@ interface ColumnFx {
   color: string
 }
 
+interface Mote {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  phase: number
+  phaseSpeed: number
+  alpha: number
+  color: string
+}
+
+interface JumpStreak {
+  angle: number
+  start: number
+  reach: number
+  maxLen: number
+  width: number
+  alpha: number
+}
+
+interface JumpFx {
+  age: number
+  life: number
+  peak: number
+  color: string
+  streaks: JumpStreak[]
+}
+
 const TAU = Math.PI * 2
 const DEFAULT_COLOR = '#7fc8ff'
 const MAX_PARTICLES = 700
@@ -141,6 +170,31 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+function parseHex(hex: string): [number, number, number] | null {
+  const raw = hex.trim().replace('#', '')
+  const full =
+    raw.length === 3
+      ? raw
+          .split('')
+          .map((char) => char + char)
+          .join('')
+      : raw
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null
+  const value = Number.parseInt(full, 16)
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+}
+
+/** Mix two hex colours; returns a hex colour (fallback light-blue base). */
+function mixHex(from: string, to: string, amount: number): string {
+  const a = parseHex(from) ?? [45, 125, 255]
+  const b = parseHex(to) ?? [255, 255, 255]
+  const channel = (index: number): string =>
+    Math.round(a[index] + (b[index] - a[index]) * amount)
+      .toString(16)
+      .padStart(2, '0')
+  return `#${channel(0)}${channel(1)}${channel(2)}`
+}
+
 export class EffectsLayer {
   private canvas: HTMLCanvasElement | null = null
   private ctx: CanvasRenderingContext2D | null = null
@@ -153,6 +207,9 @@ export class EffectsLayer {
   private waves: Wave[] = []
   private arcs: ArcFx[] = []
   private columns: ColumnFx[] = []
+  private motes: Mote[] = []
+  private ambient = false
+  private jump: JumpFx | null = null
 
   private raf = 0
   private lastFrame = 0
@@ -222,6 +279,21 @@ export class EffectsLayer {
     if (reduced) {
       this.clearTransient()
       this.stopLoop()
+    } else {
+      this.ensureLoop()
+    }
+  }
+
+  /** Ambient drifting motes for the idle layer; stops the loop when off. */
+  setAmbient(enabled: boolean): void {
+    if (this.ambient === enabled) return
+    this.ambient = enabled
+    if (enabled) {
+      this.ensureMotes()
+      this.ensureLoop()
+    } else {
+      this.motes = []
+      if (!this.hasActivity()) this.stopLoop()
     }
   }
 
@@ -253,6 +325,8 @@ export class EffectsLayer {
     this.waves = []
     this.arcs = []
     this.columns = []
+    this.motes = []
+    this.jump = null
     this.hyperUntil = 0
   }
 
@@ -267,6 +341,46 @@ export class EffectsLayer {
 
   stopHyperspace(): void {
     this.hyperUntil = 0
+  }
+
+  /**
+   * Hyperspace jump pass for page changes: star streaks radiating from the
+   * centre that accelerate outward, plus a soft centre flash peaking at
+   * `peakMs`. Only one pass can exist; calling again replaces the previous.
+   * Returns false when the canvas/reduced-motion path cannot draw it.
+   */
+  hyperspaceJump(durationMs = 380, peakMs = 150, color = '#dcefff'): boolean {
+    if (this.reduced || !this.ctx) return false
+
+    const life = Math.max(0.12, durationMs / 1000)
+    const peak = clamp(peakMs / 1000, 0.001, life * 0.95)
+    const count = this.tier === 1 ? 90 : 40
+    const diagonal = Math.hypot(this.width, this.height) || Math.max(this.width, this.height) || 1000
+    const streaks: JumpStreak[] = []
+
+    for (let index = 0; index < count; index += 1) {
+      streaks.push({
+        angle: Math.random() * TAU,
+        start: Math.random() * Math.min(this.width, this.height) * 0.035,
+        reach: 0.7 + Math.random() * 0.55,
+        maxLen: (diagonal * 0.045) * (0.7 + Math.random() * 1.1),
+        width: 0.8 + Math.random() * 1.5,
+        alpha: 0.55 + Math.random() * 0.45
+      })
+    }
+
+    this.jump = { age: 0, life, peak, color, streaks }
+    this.ensureLoop()
+    return true
+  }
+
+  /** Cancels the jump pass and clears its pixels immediately. */
+  stopJump(): void {
+    if (!this.jump) return
+    this.jump = null
+    if (!this.ctx) return
+    this.draw()
+    if (!this.hasActivity()) this.stopLoop()
   }
 
   burst(x: number, y: number, options: BurstOptions = {}): void {
@@ -402,6 +516,7 @@ export class EffectsLayer {
     this.canvas.height = Math.round(this.height * this.dpr)
     this.ctx = this.canvas.getContext('2d')
     this.ctx?.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
+    if (this.ambient) this.motes = []
   }
 
   private ensureLoop(): void {
@@ -443,6 +558,7 @@ export class EffectsLayer {
     this.sampleFrame(now, raw)
     this.spawnHyperspace(dt)
 
+    this.updateAmbient(dt)
     this.updateParticles(dt)
     this.updateEffects(dt)
     this.draw()
@@ -598,6 +714,46 @@ export class EffectsLayer {
     }
   }
 
+  private ensureMotes(): void {
+    if (!this.ambient || this.motes.length || this.width === 0 || this.height === 0) return
+
+    const count = Math.round(26 * this.tier)
+    for (let index = 0; index < count; index += 1) {
+      this.motes.push({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        vx: (Math.random() - 0.5) * 6,
+        vy: -(4 + Math.random() * 10),
+        size: 0.6 + Math.random() * 1.3,
+        phase: Math.random() * TAU,
+        phaseSpeed: 0.4 + Math.random(),
+        alpha: 0.18 + Math.random() * 0.35,
+        color: Math.random() < 0.3 ? '#dcefff' : '#9fd0ff'
+      })
+    }
+  }
+
+  private updateAmbient(dt: number): void {
+    if (!this.ambient) return
+    this.ensureMotes()
+
+    const budget = Math.round(26 * this.tier)
+    if (this.motes.length > budget) this.motes.length = budget
+
+    for (const mote of this.motes) {
+      mote.x += mote.vx * dt
+      mote.y += mote.vy * dt
+      mote.phase += mote.phaseSpeed * dt
+
+      if (mote.y < -10) {
+        mote.y = this.height + 10
+        mote.x = Math.random() * this.width
+      }
+      if (mote.x < -10) mote.x = this.width + 10
+      else if (mote.x > this.width + 10) mote.x = -10
+    }
+  }
+
   private updateParticles(dt: number): void {
     const alive: Particle[] = []
 
@@ -638,10 +794,22 @@ export class EffectsLayer {
       column.age += dt
       return column.age < column.life
     })
+
+    if (this.jump) {
+      this.jump.age += dt
+      if (this.jump.age >= this.jump.life) {
+        this.jump = null
+      } else {
+        const budget = this.tier === 1 ? 90 : 40
+        if (this.jump.streaks.length > budget) this.jump.streaks.length = budget
+      }
+    }
   }
 
   private hasActivity(): boolean {
     return (
+      this.ambient ||
+      this.jump !== null ||
       this.streaks.length > 0 ||
       this.particles.length > 0 ||
       this.waves.length > 0 ||
@@ -658,13 +826,85 @@ export class EffectsLayer {
     ctx.clearRect(0, 0, this.width, this.height)
     ctx.globalCompositeOperation = 'lighter'
 
+    this.drawJump(ctx)
     this.drawColumns(ctx)
     this.drawWaves(ctx)
     this.drawArcs(ctx)
     this.drawStreaks(ctx)
+    this.drawMotes(ctx)
     this.drawParticles(ctx)
 
     ctx.globalCompositeOperation = 'source-over'
+  }
+
+  private drawJump(ctx: CanvasRenderingContext2D): void {
+    const jump = this.jump
+    if (!jump) return
+
+    const u = clamp(jump.age / jump.life, 0, 1)
+    const peakU = clamp(jump.peak / jump.life, 0.001, 0.999)
+    const cx = this.width / 2
+    const cy = this.height / 2
+    const maxR = Math.hypot(this.width, this.height) * 0.62
+
+    // Flash: eases up to full at the swap peak, then fades out by the end.
+    const flash =
+      u <= peakU
+        ? Math.pow(u / peakU, 2.2)
+        : Math.pow(Math.max(0, 1 - (u - peakU) / (1 - peakU)), 1.5)
+
+    if (flash > 0.001) {
+      const radius = Math.max(this.width, this.height) * 0.62
+      const flashTint = mixHex(jump.color, '#dcefff', 0.6)
+      const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
+      gradient.addColorStop(0, rgba('#ffffff', 0.78 * flash))
+      gradient.addColorStop(0.24, rgba(flashTint, 0.46 * flash))
+      gradient.addColorStop(0.6, rgba(jump.color, 0.16 * flash))
+      gradient.addColorStop(1, rgba(jump.color, 0))
+      ctx.fillStyle = gradient
+      ctx.fillRect(0, 0, this.width, this.height)
+    }
+
+    // Streaks: dot → accelerating stretch outward, fading after the peak.
+    const rise = clamp(u / 0.1, 0, 1)
+    const fall = 1 - clamp((u - peakU) / (1 - peakU), 0, 1)
+    const envelope = rise * Math.pow(fall, 1.15)
+    if (envelope <= 0.002) return
+
+    const streakTint = mixHex(jump.color, '#ffffff', 0.5)
+    const move = Math.pow(u, 2.3)
+    const stretch = Math.pow(u, 2)
+
+    for (const streak of jump.streaks) {
+      const alpha = streak.alpha * envelope
+      const cos = Math.cos(streak.angle)
+      const sin = Math.sin(streak.angle)
+      const head = streak.start + move * maxR * streak.reach
+      const tail = Math.max(streak.start, head - stretch * streak.maxLen)
+      const hx = cx + cos * head
+      const hy = cy + sin * head
+      const tx = cx + cos * tail
+      const ty = cy + sin * tail
+
+      if (stretch > 0.015 && head - tail > 0.5) {
+        const gradient = ctx.createLinearGradient(tx, ty, hx, hy)
+        gradient.addColorStop(0, rgba(streakTint, 0))
+        gradient.addColorStop(0.55, rgba(streakTint, alpha * 0.45))
+        gradient.addColorStop(1, rgba('#ffffff', alpha * 0.95))
+        ctx.strokeStyle = gradient
+        ctx.lineWidth = streak.width
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(tx, ty)
+        ctx.lineTo(hx, hy)
+        ctx.stroke()
+      }
+
+      ctx.beginPath()
+      ctx.arc(hx, hy, Math.max(0.45, streak.width * 0.7), 0, TAU)
+      ctx.fillStyle = rgba('#ffffff', alpha)
+      ctx.fill()
+    }
   }
 
   private drawColumns(ctx: CanvasRenderingContext2D): void {
@@ -679,6 +919,17 @@ export class EffectsLayer {
 
       ctx.fillStyle = gradient
       ctx.fillRect(column.x - width / 2, column.top, width, column.bottom - column.top)
+    }
+  }
+
+  private drawMotes(ctx: CanvasRenderingContext2D): void {
+    const time = performance.now() / 1000
+    for (const mote of this.motes) {
+      const twinkle = 0.55 + 0.45 * Math.sin(mote.phase + time * 0.15)
+      ctx.beginPath()
+      ctx.arc(mote.x, mote.y, mote.size, 0, TAU)
+      ctx.fillStyle = rgba(mote.color, mote.alpha * twinkle)
+      ctx.fill()
     }
   }
 

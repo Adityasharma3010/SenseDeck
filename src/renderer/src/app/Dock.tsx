@@ -64,6 +64,7 @@ export function Dock({
             <button
               key={page.id}
               type="button"
+              data-page={page.id}
               className={`dock-item ${active === page.id ? 'is-active' : ''}`}
               aria-current={active === page.id ? 'page' : undefined}
               onClick={() => onChange(page)}

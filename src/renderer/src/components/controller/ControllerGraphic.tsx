@@ -1,8 +1,10 @@
-import type { CSSProperties } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
+import gsap from 'gsap'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import { lightbarState } from '../../lib/lightbar'
 import { resolveArt, useControllerArtwork } from '../../lib/controllerArt'
 import { useControllerArtChoice } from '../../lib/bodyColorPreference'
+import { useMotion } from '../../features/motion/MotionProvider'
 
 /**
  * Renders the selected prepared controller SVG inline. Each colourway is its
@@ -14,12 +16,38 @@ export function ControllerGraphic({ snapshot }: { snapshot: ControllerSnapshot }
   const art = resolveArt(choice, snapshot.bodyColor)
   const svg = useControllerArtwork(art.id)
   const bar = lightbarState(snapshot)
+  const { reducedMotion } = useMotion()
+  const floatRef = useRef<HTMLDivElement>(null)
+
+  // Slow GSAP levitation; pauses with the hidden window via the global
+  // timeline, and is skipped entirely under reduced motion.
+  useEffect(() => {
+    const element = floatRef.current
+    if (!element) return
+
+    if (reducedMotion) {
+      gsap.killTweensOf(element)
+      gsap.set(element, { clearProps: 'transform' })
+      return
+    }
+
+    const tween = gsap.fromTo(
+      element,
+      { y: -4, rotation: -0.16 },
+      { y: 6, rotation: 0.2, duration: 3.5, ease: 'sine.inOut', yoyo: true, repeat: -1 }
+    )
+
+    return () => {
+      tween.kill()
+      gsap.set(element, { clearProps: 'transform' })
+    }
+  }, [reducedMotion])
 
   const style = bar ? ({ ['--lightbar']: bar.color } as CSSProperties) : undefined
 
   return (
     <div className="controller-position">
-      <div className="controller-float">
+      <div className="controller-float" ref={floatRef}>
         <div className="controller-media">
           <div
             className={`controller-svg${bar?.pulse ? ' is-charging' : ''}`}

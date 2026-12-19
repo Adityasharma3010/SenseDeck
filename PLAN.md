@@ -72,9 +72,50 @@ gets built early.
     canvas pause while the window is hidden. Checked with typecheck, production
     build, and headless renderer runs (boot, connect, disconnect, replay, no
     console errors).
-- Cinematic motion, stage 2 — not started: `pulsePart(partId)` for Phase 2
-  button presses, page-change light-streak wipe, and the idle layer (GSAP
-  float, ring scanning light, ambient drifting particles, mouse parallax).
+- Cinematic motion, stage 2 — done on `feat/cinematic-motion` (typecheck,
+  production build and visual checks pass). Presentation only: snapshot,
+  connection, battery, lightbar, sound and IPC logic untouched.
+  - `pulsePart(partId)` exposed via `useMotion()`: shockwave from the SVG
+    part's centre plus a brief part flash; missing ids no-op; reduced motion
+    shows only a stationary highlight fade. Not wired to input yet; DEV pill
+    has a pulse button for eye checks.
+  - Page change: hyperspace jump (~380 ms, 450 ms hard cap). Outgoing page
+    stays visible until the swap at `SWAP_AT_MS` (150 ms), under the peak of a
+    full-viewport additive canvas pass: ~90 star streaks (tier 1; 40 on lower
+    tiers) radiate from the screen centre, starting as dots and accelerating
+    outward (`u^2.3` travel, `u^2` length), lightbar colour mixed toward white
+    with white heads and fading tails, plus a soft radial white-blue flash
+    peaking at the swap and fading by the end. After the swap every incoming
+    page except Bay gets only a transform settle (`scale 1.03 → 1`, 220 ms,
+    `power2.out`, centre origin); Bay is never scaled (its blade canvases
+    mount at swap and a scaled wrapper made them measure scaled rects and
+    render misaligned — the blade-box regression); no opacity/filter, no
+    clip-path/scanline/tint/bands.
+    Dock blip kept (160 ms overlay, opacity/scale). Fast clicks cancel the
+    previous jump, clear settle props/will-change, remove old blip and canvas
+    pass, swap immediately and restart the jump; hard cap 450 ms. Reduced
+    motion swaps instantly with no pass, scale or blip; unavailable canvas
+    swaps instantly. `effectsCanvas` pauses the pass while hidden.
+    Named constants `JUMP_MS`, `SWAP_AT_MS`, `DOCK_BLIP_MS`, `HARD_CAP_MS` at
+    the top of `pageChange.ts`; hologram code fully removed.
+  - Blade remount fix: after Bay → other page → Bay (or 10 fast page switches
+    ending on Bay) the blade box was visible again. Cause: the incoming page's
+    `scale 1.03 → 1` settle wrapped the Bay page while the blade canvases
+    mounted, so `BladeCanvas.resize()` measured transform-scaled rects and
+    computed wrong buffers/sharp box (glow 231×310 vs 228×307, sharp 408 vs
+    402); the ResizeObserver never re-fired because the CSS size did not
+    change. Fix: the settle is never applied to the Bay page (option c);
+    verified at 1200×780 at 100% blue and 10% red across first load,
+    Bay→Scan→Bay and 10 fast switches ending on Bay — page props clear,
+    canvases identical (glow 228×307, sharp 80×402), no canvas-border edge
+    pixels, no leftover overlays.
+  - Idle layer: GSAP controller float (replaces CSS `controllerFloat`), slow
+    rotating highlight arc on the reactor ring (hidden when disconnected or
+    reduced motion, paused while hidden), sparse ambient drifting motes on the
+    effects canvas (Bay only, tier-scaled), and subtle mouse parallax on the
+    controller (~5 px) and ring (~1.75 px). All pause while the window is
+    hidden; reduced motion skips float, scan, motes and parallax. FPS tier
+    thresholds unchanged; confirm tier 1 in the dev pill.
 - Energy blade (WebGL) and sound — done and tested. Presentation only:
   snapshot, connection, battery, lightbar, IPC and timing logic untouched.
   - Blade is a WebGL canvas ported from `design/energy-blade-mockup.html`
@@ -119,16 +160,16 @@ gets built early.
     mid-blade, 20% mid-bleed, 10% full red, 0%, 3/6/9% mid-burst, reduced
     motion) with composite screenshots/diffs; typecheck and production build
     pass.
-- Planned next after stage 2: cinematic motion stage 2 items still pending;
-  the energy blade and sound are now done.
-- Stage 1 and energy blade work committed on `feat/cinematic-motion`; not
-  pushed.
+- Cinematic motion stage 2 (pulsePart, hyperspace page change, idle layer,
+  blade remount fix) is complete on `feat/cinematic-motion`; not pushed.
 - Blade rendering fixes (shared falloff/no rectangle, soft bleed, hilt-top
   blend, 0% off state, 1-9% failing ignition, FX launch warmup for tier 1)
   committed on `feat/cinematic-motion`; not pushed.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
+  screenshot-verified. Stage 2 was checked with harness screenshots/metrics
+  (not hands-on by eye) at 1200×780; the dock blip and `pulsePart` were not
   screenshot-verified.
 - Link/Power side panels: layout and the `No link` / `--` placeholders were
   checked at 1000×660 / 1200×780 / 1920×1080; live values are not yet checked
@@ -140,9 +181,9 @@ gets built early.
   practice.
 
 **Known issues**
-- **UI redesign in progress**: cinematic motion stage 1 and the energy blade
-  plus sound are done; stage 2 is not started. Page transitions and the idle
-  float are still the old CSS ones until stage 2.
+- **UI redesign in progress**: cinematic motion stages 1 and 2 and the energy
+  blade plus sound are done; the FPS tier stayed 1 during the automated stage 2
+  checks (confirm in the dev pill during hands-on use).
 - The trigger HUD is idle until Phase 2; battery is 10% granularity; no
   history, tray or alerts yet.
 - Lightbar colour is inferred from battery state (the real colour is not
@@ -151,9 +192,8 @@ gets built early.
   controller when `DualsenseManager` lands.
 
 **Next step**
-1. Cinematic motion stage 2 (`pulsePart`, page-change wipe, idle layer).
-   Wait for OK before each stage. Phase 1 functionality stays; only
-   presentation changes.
+1. Hands-on eye check of cinematic motion stage 2 (`pulsePart`, hyperspace
+   page change and dock blip, idle layer).
 2. Then Phase 2 — live inputs.
 
 **Decisions**

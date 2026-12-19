@@ -52,6 +52,14 @@ export function ReactorRing({ level, charging }: ReactorRingProps) {
     <svg className="reactor-ring" viewBox="0 0 600 600" style={style} aria-hidden="true" focusable="false">
       <circle className="ring-inner" cx="300" cy="300" r="246" />
       <circle className="ring-ticks" cx="300" cy="300" r="288" />
+      <circle
+        className="ring-scan"
+        cx="300"
+        cy="300"
+        r="270"
+        pathLength={100}
+        strokeDasharray="7 93"
+      />
       {SEGMENTS.map((path, index) => {
         const isFull = shownLevel !== null && index < full
         const isPartial = shownLevel !== null && index === full && partial > 0.015

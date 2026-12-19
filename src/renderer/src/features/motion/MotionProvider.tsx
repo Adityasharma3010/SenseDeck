@@ -11,6 +11,7 @@ import gsap from 'gsap'
 import { EffectsLayer, type FxTier } from './effectsCanvas'
 import { FxCanvas } from './FxCanvas'
 import { DevFxBadge } from './DevFxBadge'
+import { playPartPulse } from './partPulse'
 
 interface MotionContextValue {
   fx: EffectsLayer
@@ -20,6 +21,8 @@ interface MotionContextValue {
   /** 0 = initial launch; every bump replays the boot intro (dev testing). */
   bootToken: number
   replayBoot: () => void
+  /** Reusable part highlight + shockwave for future live input. */
+  pulsePart: (partId: string) => boolean
 }
 
 const MotionContext = createContext<MotionContextValue | null>(null)
@@ -43,6 +46,15 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   useEffect(() => engine.subscribeTier(setTier), [engine])
 
   const replayBoot = useCallback(() => setBootToken((token) => token + 1), [])
+
+  const pulsePart = useCallback(
+    (partId: string): boolean => {
+      const root = document.querySelector<HTMLElement>('.app')
+      if (!root) return false
+      return playPartPulse({ root, partId, fx: engine, reduced: reducedMotion })
+    },
+    [engine, reducedMotion]
+  )
 
   useEffect(() => {
     engine.setReduced(reducedMotion)
@@ -86,15 +98,17 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   }, [replayBoot])
 
   const value = useMemo(
-    () => ({ fx: engine, reducedMotion, tier, bootToken, replayBoot }),
-    [engine, reducedMotion, tier, bootToken, replayBoot]
+    () => ({ fx: engine, reducedMotion, tier, bootToken, replayBoot, pulsePart }),
+    [engine, reducedMotion, tier, bootToken, replayBoot, pulsePart]
   )
 
   return (
     <MotionContext.Provider value={value}>
       {children}
       <FxCanvas engine={engine} />
-      {import.meta.env.DEV && <DevFxBadge engine={engine} onReplay={replayBoot} />}
+      {import.meta.env.DEV && (
+        <DevFxBadge engine={engine} onReplay={replayBoot} onPulsePart={pulsePart} />
+      )}
     </MotionContext.Provider>
   )
 }

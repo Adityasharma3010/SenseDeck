@@ -4,25 +4,18 @@ import type { PageId } from './app/pages'
 import { useControllerSnapshot } from './lib/controllerStore'
 import { MotionProvider } from './features/motion/MotionProvider'
 import { MotionDirector } from './features/motion/MotionDirector'
+import { IdleLayer } from './features/motion/IdleLayer'
 import { BootLayer } from './features/motion/BootLayer'
 import { BladeSoundBridge } from './features/audio/BladeSoundBridge'
 
 export function App() {
   const snapshot = useControllerSnapshot()
   const [pageId, setPageId] = useState<PageId>('bay')
-  const [previousPageId, setPreviousPageId] = useState<PageId | null>(null)
 
   const changePage = (next: PageId): void => {
     if (next === pageId) return
-    setPreviousPageId(pageId)
     setPageId(next)
   }
-
-  useEffect(() => {
-    if (!previousPageId) return
-    const timer = window.setTimeout(() => setPreviousPageId(null), 280)
-    return () => window.clearTimeout(timer)
-  }, [previousPageId])
 
   useEffect(() => {
     const onVisibility = (): void => {
@@ -34,13 +27,9 @@ export function App() {
 
   return (
     <MotionProvider>
-      <HangarShell
-        pageId={pageId}
-        previousPageId={previousPageId}
-        onPageChange={changePage}
-        snapshot={snapshot}
-      />
+      <HangarShell pageId={pageId} onPageChange={changePage} snapshot={snapshot} />
       <MotionDirector snapshot={snapshot} />
+      <IdleLayer active={pageId === 'bay'} />
       <BladeSoundBridge snapshot={snapshot} onBay={pageId === 'bay'} />
       <BootLayer />
     </MotionProvider>
