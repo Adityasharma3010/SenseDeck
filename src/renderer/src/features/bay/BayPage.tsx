@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import { ControllerGraphic } from '../../components/controller/ControllerGraphic'
 import { usePresence } from '../../lib/usePresence'
@@ -16,12 +16,25 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const controller = usePresence(connected, 1100)
   const empty = usePresence(!connected)
   const [canvasHost, setCanvasHost] = useState<HTMLDivElement | null>(null)
+  const [windowFocused, setWindowFocused] = useState(true)
   const bar = lightbarState(snapshot)
+  const triggers = windowFocused ? snapshot.inputs.triggers : { l2: 0, r2: 0 }
   const sceneStyle = {
-    ['--l2-pull' as string]: snapshot.inputs.triggers.l2,
-    ['--r2-pull' as string]: snapshot.inputs.triggers.r2,
+    ['--l2-pull' as string]: triggers.l2,
+    ['--r2-pull' as string]: triggers.r2,
     ...(bar ? { ['--lightbar' as string]: bar.color } : {})
   } as CSSProperties
+
+  useEffect(() => {
+    const onBlur = (): void => setWindowFocused(false)
+    const onFocus = (): void => setWindowFocused(true)
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
 
   return (
     <>
@@ -60,7 +73,7 @@ export function BayPage({ snapshot }: { snapshot: ControllerSnapshot }) {
           >
             <div className="floor-shadow" aria-hidden="true" />
             {connected && snapshot.transport && <ConnectionBeam transport={snapshot.transport} />}
-            <TriggerHud snapshot={snapshot} />
+            <TriggerHud snapshot={snapshot} focused={windowFocused} />
             <ControllerGraphic snapshot={snapshot} />
           </div>
         )}

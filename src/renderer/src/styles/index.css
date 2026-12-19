@@ -379,9 +379,22 @@ button {
   z-index: 2;
 }
 
+/* Boot/connect/disconnect camera transforms target this wrapper so they
+   never overwrite the orientation tilt on `.controller-media`. */
+.controller-camera {
+  position: relative;
+  transform-origin: center;
+}
+
 .controller-media {
   position: relative;
   isolation: isolate;
+  transform-origin: center;
+}
+
+/* Orientation tilt owns only this inner layer; float, camera and parallax stay outside. */
+.controller-media.is-tilted {
+  transform: perspective(1000px) rotateX(var(--tilt-x, 0deg)) rotateZ(var(--tilt-z, 0deg));
 }
 
 .controller-svg {
@@ -551,6 +564,11 @@ button {
 .controller-svg #l3-border.is-held,
 .controller-svg #r3-border.is-held {
   stroke: var(--lightbar, #2d7dff);
+}
+
+.touch-probes,
+.touch-probe {
+  pointer-events: none;
 }
 
 .touch-static-layer {
@@ -992,7 +1010,25 @@ button {
 .bay-telemetry {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+}
+
+.hud-panel--compact {
+  padding: 7px 12px 9px;
+}
+
+.hud-panel--compact .hud-panel-rule {
+  margin: 6px 0 6px;
+}
+
+.hud-panel--compact .hud-rows {
+  gap: 4px;
+}
+
+.hud-panel--compact .hud-action {
+  margin-top: 6px;
+  padding: 3px 6px;
+  font-size: 8.5px;
 }
 
 .stick-scope-wrap {
@@ -1048,6 +1084,36 @@ button {
   gap: 5px;
 }
 
+.hud-action {
+  pointer-events: auto;
+  width: 100%;
+  margin-top: 10px;
+  padding: 4px 6px;
+  border: 1px solid rgba(126, 190, 255, 0.24);
+  border-radius: 4px;
+  background: rgba(45, 125, 255, 0.1);
+  color: var(--wire);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.hud-action:hover:not(:disabled) {
+  background: rgba(45, 125, 255, 0.2);
+}
+
+.hud-action:focus-visible {
+  outline: 1px solid var(--wire);
+  outline-offset: 1px;
+}
+
+.hud-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* Keep the stick-panel header on one line at the 1000 px minimum width. */
 .hud-panel-head {
   gap: 6px;
@@ -1071,6 +1137,34 @@ button {
 @media (max-width: 960px) {
   .bay-telemetry {
     display: none;
+  }
+}
+
+/* Short windows (1000x660): tighten the side column so all three panels fit. */
+@media (max-height: 640px) {
+  .hud-panel {
+    padding: 7px 12px 9px;
+  }
+
+  .hud-panel-rule {
+    margin: 5px 0 5px;
+  }
+
+  .hud-rows,
+  .stick-rows {
+    gap: 4px;
+  }
+
+  .bay-telemetry {
+    gap: 8px;
+  }
+
+  .hud-panel--compact {
+    padding: 7px 12px 9px;
+  }
+
+  .hud-panel--compact .hud-panel-rule {
+    margin: 5px 0 5px;
   }
 }
 
@@ -1609,6 +1703,10 @@ kbd {
   .charge-sweep,
   .ring-scan {
     display: none;
+  }
+
+  .controller-media.is-tilted {
+    transform: none;
   }
 }
 

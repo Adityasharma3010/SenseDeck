@@ -49,6 +49,29 @@ export interface TouchPoint {
   y: number
 }
 
+export interface Vec3 {
+  x: number
+  y: number
+  z: number
+}
+
+export interface MotionInputs {
+  /** False when disconnected, stale, provider-limited (BT 0x01), or malformed. */
+  available: boolean
+  /** Calibrated library values, -1..1; 1.0 = 2000 deg/s. */
+  gyro: Vec3
+  /** Calibrated library values, -1..1; ~0.25 = 1 g (includes gravity). */
+  accel: Vec3
+  /** Radians. tiltPitch/tiltRoll are gravity-only (no drift, no yaw). */
+  orientation: {
+    pitch: number
+    yaw: number
+    roll: number
+    tiltPitch: number
+    tiltRoll: number
+  }
+}
+
 export interface ControllerInputs {
   buttons: ControllerButtons
   triggers: {
@@ -65,6 +88,7 @@ export interface ControllerInputs {
     /** Two HID touch slots; inactive slots carry zero coordinates. */
     points: [TouchPoint, TouchPoint]
   }
+  motion: MotionInputs
 }
 
 export interface ControllerSnapshot {
@@ -133,6 +157,18 @@ export const NEUTRAL_INPUTS: ControllerInputs = {
       { active: false, x: 0, y: 0 },
       { active: false, x: 0, y: 0 }
     ]
+  },
+  motion: {
+    available: false,
+    gyro: { x: 0, y: 0, z: 0 },
+    accel: { x: 0, y: 0, z: 0 },
+    orientation: {
+      pitch: 0,
+      yaw: 0,
+      roll: 0,
+      tiltPitch: 0,
+      tiltRoll: 0
+    }
   }
 }
 

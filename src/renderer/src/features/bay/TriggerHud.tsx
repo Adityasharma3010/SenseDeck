@@ -1,9 +1,17 @@
 import type { ControllerSnapshot } from '../../../../shared/controller'
 
-export function TriggerHud({ snapshot }: { snapshot: ControllerSnapshot }) {
+export function TriggerHud({
+  snapshot,
+  focused = true
+}: {
+  snapshot: ControllerSnapshot
+  focused?: boolean
+}) {
   const { buttons, triggers } = snapshot.inputs
-  const l2Pct = Math.round(Math.min(1, Math.max(0, triggers.l2)) * 100)
-  const r2Pct = Math.round(Math.min(1, Math.max(0, triggers.r2)) * 100)
+  const l2 = focused ? triggers.l2 : 0
+  const r2 = focused ? triggers.r2 : 0
+  const l2Pct = Math.round(Math.min(1, Math.max(0, l2)) * 100)
+  const r2Pct = Math.round(Math.min(1, Math.max(0, r2)) * 100)
 
   return (
     <div className="trigger-hud" aria-label="Shoulder and trigger inputs">

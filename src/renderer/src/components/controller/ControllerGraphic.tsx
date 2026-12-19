@@ -6,6 +6,7 @@ import { resolveArt, useControllerArtwork } from '../../lib/controllerArt'
 import { useControllerArtChoice } from '../../lib/bodyColorPreference'
 import { useMotion } from '../../features/motion/MotionProvider'
 import { useInputVisuals } from '../../features/input/useInputVisuals'
+import { useControllerTilt } from '../../features/input/useControllerTilt'
 
 /**
  * Renders the selected prepared controller SVG inline. Each colourway is its
@@ -20,7 +21,9 @@ export function ControllerGraphic({ snapshot }: { snapshot: ControllerSnapshot }
   const { reducedMotion } = useMotion()
   const floatRef = useRef<HTMLDivElement>(null)
   const svgHostRef = useRef<HTMLDivElement>(null)
+  const mediaRef = useRef<HTMLDivElement>(null)
   const staticTouchDots = useInputVisuals(svgHostRef, snapshot)
+  useControllerTilt(mediaRef, snapshot)
 
   // Slow GSAP levitation; pauses with the hidden window via the global
   // timeline, and is skipped entirely under reduced motion.
@@ -51,31 +54,33 @@ export function ControllerGraphic({ snapshot }: { snapshot: ControllerSnapshot }
   return (
     <div className="controller-position">
       <div className="controller-float" ref={floatRef}>
-        <div className="controller-media">
-          <div
-            ref={svgHostRef}
-            className={`controller-svg${bar?.pulse ? ' is-charging' : ''}`}
-            style={style}
-            // Build-time asset from this repository, not user input.
-            dangerouslySetInnerHTML={{ __html: svg ?? '' }}
-          />
-          {reducedMotion && staticTouchDots.length > 0 && (
-            <div className="touch-static-layer" aria-hidden="true">
-              {staticTouchDots.map((dot) => (
-                <span
-                  key={dot.slot}
-                  className="touch-dot-static"
-                  style={
-                    {
-                      left: `${dot.leftPct}%`,
-                      top: `${dot.topPct}%`,
-                      ['--dot-color' as string]: dot.color
-                    } as CSSProperties
-                  }
-                />
-              ))}
-            </div>
-          )}
+        <div className="controller-camera">
+          <div className="controller-media" ref={mediaRef}>
+            <div
+              ref={svgHostRef}
+              className={`controller-svg${bar?.pulse ? ' is-charging' : ''}`}
+              style={style}
+              // Build-time asset from this repository, not user input.
+              dangerouslySetInnerHTML={{ __html: svg ?? '' }}
+            />
+            {reducedMotion && staticTouchDots.length > 0 && (
+              <div className="touch-static-layer" aria-hidden="true">
+                {staticTouchDots.map((dot) => (
+                  <span
+                    key={dot.slot}
+                    className="touch-dot-static"
+                    style={
+                      {
+                        left: `${dot.leftPct}%`,
+                        top: `${dot.topPct}%`,
+                        ['--dot-color' as string]: dot.color
+                      } as CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

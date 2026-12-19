@@ -4,7 +4,9 @@ import {
   type ChargeState,
   type ControllerInputs,
   type ControllerSnapshot,
-  type TouchPoint
+  type MotionInputs,
+  type TouchPoint,
+  type Vec3
 } from '../../shared/controller'
 
 /** Triggers are snapped to ~1/64 so the snapshot key changes on visible steps only. */
@@ -13,6 +15,9 @@ export const ANALOG_STEPS = 64
 export const STICK_STEPS = 100
 /** Touch coordinates are snapped to a coarser grid so sensor jitter does not publish every tick. */
 export const TOUCH_STEPS = 32
+/** Motion axes are snapped to ~1/128; angles to 0.005 rad (~0.29 deg). */
+export const MOTION_STEPS = 128
+export const MOTION_ANGLE_STEP = 0.005
 
 export interface RawControllerState {
   connected: boolean
@@ -29,6 +34,15 @@ export interface RawControllerState {
   inputs: ControllerInputs
 }
 
+export function neutralMotion(): MotionInputs {
+  return {
+    available: false,
+    gyro: { ...NEUTRAL_INPUTS.motion.gyro },
+    accel: { ...NEUTRAL_INPUTS.motion.accel },
+    orientation: { ...NEUTRAL_INPUTS.motion.orientation }
+  }
+}
+
 export function neutralInputs(): ControllerInputs {
   return {
     buttons: { ...NEUTRAL_INPUTS.buttons },
@@ -42,7 +56,8 @@ export function neutralInputs(): ControllerInputs {
         { ...NEUTRAL_INPUTS.touchpad.points[0] },
         { ...NEUTRAL_INPUTS.touchpad.points[1] }
       ]
-    }
+    },
+    motion: neutralMotion()
   }
 }
 
@@ -60,6 +75,61 @@ function quantizeTrigger(value: number): number {
   if (!Number.isFinite(value)) return 0
   const rounded = Math.round(clamp(value, 0, 1) * ANALOG_STEPS) / ANALOG_STEPS
   return rounded === 0 ? 0 : rounded
+}
+
+function quantizeAngle(value: number): number {
+  if (!Number.isFinite(value)) return Number.NaN
+  const rounded =
+    Math.round(clamp(value, -Math.PI, Math.PI) / MOTION_ANGLE_STEP) * MOTION_ANGLE_STEP
+  const fixed = Number(rounded.toFixed(3))
+  return fixed === 0 ? 0 : fixed
+}
+
+function sanitizeVec3(value: Vec3 | undefined, steps: number): Vec3 | null {
+  if (
+    !value ||
+    !Number.isFinite(value.x) ||
+    !Number.isFinite(value.y) ||
+    !Number.isFinite(value.z)
+  ) {
+    return null
+  }
+  return {
+    x: quantizeSigned(value.x, steps),
+    y: quantizeSigned(value.y, steps),
+    z: quantizeSigned(value.z, steps)
+  }
+}
+
+function sanitizeMotion(motion: MotionInputs | undefined): MotionInputs {
+  if (!motion || !motion.available) return neutralMotion()
+
+  const gyro = sanitizeVec3(motion.gyro, MOTION_STEPS)
+  const accel = sanitizeVec3(motion.accel, MOTION_STEPS)
+  const orientation = motion.orientation
+  if (!gyro || !accel || !orientation) return neutralMotion()
+
+  const pitch = quantizeAngle(orientation.pitch)
+  const yaw = quantizeAngle(orientation.yaw)
+  const roll = quantizeAngle(orientation.roll)
+  const tiltPitch = quantizeAngle(orientation.tiltPitch)
+  const tiltRoll = quantizeAngle(orientation.tiltRoll)
+  if (
+    !Number.isFinite(pitch) ||
+    !Number.isFinite(yaw) ||
+    !Number.isFinite(roll) ||
+    !Number.isFinite(tiltPitch) ||
+    !Number.isFinite(tiltRoll)
+  ) {
+    return neutralMotion()
+  }
+
+  return {
+    available: true,
+    gyro,
+    accel,
+    orientation: { pitch, yaw, roll, tiltPitch, tiltRoll }
+  }
 }
 
 function sanitizeTouch(point: TouchPoint | undefined): TouchPoint {
@@ -94,7 +164,8 @@ export function quantizeInputs(inputs: ControllerInputs): ControllerInputs {
         sanitizeTouch(inputs.touchpad?.points?.[0]),
         sanitizeTouch(inputs.touchpad?.points?.[1])
       ]
-    }
+    },
+    motion: sanitizeMotion(inputs.motion)
   }
 }
 

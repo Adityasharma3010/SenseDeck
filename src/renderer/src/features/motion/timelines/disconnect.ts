@@ -10,7 +10,7 @@ export interface DisconnectOptions {
 
 export function playDisconnect({ root, fx, reduced }: DisconnectOptions): void {
   const scene = root.querySelector<HTMLElement>('.scene-connected')
-  const media = root.querySelector<HTMLElement>('.controller-media')
+  const media = root.querySelector<HTMLElement>('.controller-camera')
   const litSegments = Array.from(root.querySelectorAll<SVGPathElement>('.ring-seg.lit'))
   const panels = [
     root.querySelector<HTMLElement>('.bay-telemetry--left'),

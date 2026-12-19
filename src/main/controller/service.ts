@@ -5,9 +5,10 @@ import {
   INITIAL_CONTROLLER_SNAPSHOT,
   type ControllerInputs,
   type ControllerSnapshot,
+  type MotionInputs,
   type TouchPoint
 } from '../../shared/controller'
-import { buildControllerSnapshot, neutralInputs, snapshotKey } from './snapshot'
+import { buildControllerSnapshot, neutralInputs, neutralMotion, snapshotKey } from './snapshot'
 
 const TICK_MS = 16
 const HEARTBEAT_MS = 1000
@@ -59,6 +60,11 @@ export class ControllerService {
     updatedAt: Date.now()
   }
 
+  // Motion is heavier/noisier than buttons, so it is sampled on every second
+  // 16 ms publish tick (30 Hz max) and cached between samples.
+  private motionTick = 0
+  private motionCache: MotionInputs | null = null
+
   private lastKey = ''
   private lastSent = 0
   private stopped = false
@@ -96,6 +102,8 @@ export class ControllerService {
       this.wireless = false
       this.lastReportAt = 0
       this.burstStartAt = 0
+      this.motionTick = 0
+      this.motionCache = null
       this.refresh()
 
       // Every HID report proves the link is alive. Timestamp it here and use
@@ -126,6 +134,8 @@ export class ControllerService {
           this.bodyColor = null
           this.lastReportAt = 0
           this.burstStartAt = 0
+          this.motionTick = 0
+          this.motionCache = null
           if (wasConnected) console.log('[controller] disconnected')
         }
         this.lastColorRead = 0
@@ -169,18 +179,23 @@ export class ControllerService {
       reportRate: this.connected ? this.measuredReportRate : null,
       batteryChangedAt: this.connected ? this.batteryChangedAt : null,
       fullAtLevel: this.connected ? this.fullAtLevel : null,
-      inputs: this.readInputs()
+      inputs: this.readInputs(false)
     })
   }
 
   /**
    * Reads the library's current input state. Called from the existing 16 ms
    * publisher tick; never changes link, battery or output state. Missing or
-   * malformed touchpad data yields neutral points instead of throwing.
+   * malformed touchpad/motion data yields neutral values instead of throwing.
+   * Motion is only refreshed when sampleMotion is true (every second tick).
    */
-  private readInputs(): ControllerInputs {
+  private readInputs(sampleMotion = false): ControllerInputs {
     const controller = this.controller
-    if (!controller || !this.connected || !this.linkFresh()) return neutralInputs()
+    if (!controller || !this.connected || !this.linkFresh()) {
+      this.motionTick = 0
+      this.motionCache = null
+      return neutralInputs()
+    }
 
     const readTouch = (touch: Touch | undefined): TouchPoint => {
       try {
@@ -239,11 +254,78 @@ export class ControllerService {
             readTouch(controller.touchpad?.left),
             readTouch(controller.touchpad?.right)
           ]
-        }
+        },
+        motion: this.readMotionForTick(controller, sampleMotion)
       }
     } catch (error) {
       console.error('[controller] failed to read inputs', error)
       return neutralInputs()
+    }
+  }
+
+  private readMotionForTick(controller: Dualsense, sample: boolean): MotionInputs {
+    if (!sample && this.motionCache) return this.motionCache
+    const motion = this.readMotion(controller)
+    this.motionCache = motion
+    return motion
+  }
+
+  /** Factory-calibrated library values; unavailable instead of guessed when absent. */
+  private readMotion(controller: Dualsense): MotionInputs {
+    try {
+      if (controller.hid.provider.limited === true) return neutralMotion()
+
+      const finite = (value: unknown): number | null =>
+        typeof value === 'number' && Number.isFinite(value) ? value : null
+      const readAxis = (axis: { state?: number } | undefined): number | null =>
+        finite(axis?.state)
+
+      const gx = readAxis(controller.gyroscope?.x)
+      const gy = readAxis(controller.gyroscope?.y)
+      const gz = readAxis(controller.gyroscope?.z)
+      const ax = readAxis(controller.accelerometer?.x)
+      const ay = readAxis(controller.accelerometer?.y)
+      const az = readAxis(controller.accelerometer?.z)
+
+      const orientation = controller.orientation as
+        | {
+            pitch?: number
+            yaw?: number
+            roll?: number
+            tiltPitch?: number
+            tiltRoll?: number
+          }
+        | undefined
+      const pitch = finite(orientation?.pitch)
+      const yaw = finite(orientation?.yaw)
+      const roll = finite(orientation?.roll)
+      const tiltPitch = finite(orientation?.tiltPitch)
+      const tiltRoll = finite(orientation?.tiltRoll)
+
+      if (
+        gx === null ||
+        gy === null ||
+        gz === null ||
+        ax === null ||
+        ay === null ||
+        az === null ||
+        pitch === null ||
+        yaw === null ||
+        roll === null ||
+        tiltPitch === null ||
+        tiltRoll === null
+      ) {
+        return neutralMotion()
+      }
+
+      return {
+        available: true,
+        gyro: { x: gx, y: gy, z: gz },
+        accel: { x: ax, y: ay, z: az },
+        orientation: { pitch, yaw, roll, tiltPitch, tiltRoll }
+      }
+    } catch {
+      return neutralMotion()
     }
   }
 
@@ -267,6 +349,10 @@ export class ControllerService {
 
     if (!this.window.isVisible() || this.window.isMinimized()) return
 
+    // Sample motion on the first tick and every second tick after it (30 Hz max).
+    this.motionTick = (this.motionTick + 1) % 2
+    const sampleMotion = this.motionTick === 1
+
     const snapshot: ControllerSnapshot = {
       ...this.current,
       connectedAt: this.connected ? this.connectedAt : null,
@@ -277,7 +363,7 @@ export class ControllerService {
         changedAt: this.connected ? this.batteryChangedAt : null,
         fullAtLevel: this.connected ? this.fullAtLevel : null
       },
-      inputs: this.readInputs(),
+      inputs: this.readInputs(sampleMotion),
       updatedAt: Date.now()
     }
     const key = snapshotKey(snapshot)
@@ -344,6 +430,8 @@ export class ControllerService {
     this.lastReportAt = 0
     this.burstStartAt = 0
     this.lastColorRead = 0
+    this.motionTick = 0
+    this.motionCache = null
     this.releaseProvider()
     console.log('[controller] disconnected (link went silent)')
   }

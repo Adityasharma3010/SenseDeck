@@ -77,7 +77,7 @@ export function playBootIntro({
     first<HTMLElement>(root, '.scene-connected'),
     first<HTMLElement>(root, '.scene-empty')
   ]
-  const media = first<HTMLElement>(root, '.controller-media')
+  const media = first<HTMLElement>(root, '.controller-camera')
   const ring = first<SVGSVGElement>(root, '.reactor-ring')
 
   const segmentStyles: SegmentStyle[] = segments.map((element) => ({

@@ -165,33 +165,57 @@ gets built early.
 - Blade rendering fixes (shared falloff/no rectangle, soft bleed, hilt-top
   blend, 0% off state, 1-9% failing ignition, FX launch warmup for tier 1)
   committed on `feat/cinematic-motion`; not pushed.
-- Phase 2 live inputs are partly built on `feat/cinematic-motion` (typecheck,
-  production build and fake-snapshot renderer harness pass; not yet checked on
-  hardware). Done: button holds as solid states, L2/R2 colour pull, sticks with
-  position dot and live X/Y/MAG stick panels, touchpad dots and trail, HUD.
-  Remaining: gyro/accel/orientation tilt. Snapshot/parsing changes are
-  additive and isolated to `src/shared` + `src/main`; preload/IPC, sound,
-  lightbar, battery, connection logic and FPS tier logic untouched.
-  - Snapshot gains `inputs`: 17 buttons, L2/R2 pressure, left/right stick axes
-    and two touch slots. Main quantises triggers and sticks to ~1/64 and touch
-    x/y to a 1/32 grid, so `snapshotKey` changes only on visible steps on the
-    existing 16 ms tick. Inputs are neutral while disconnected or stale; missing
-    touchpad data yields inactive points without throwing.
+- Phase 2 live inputs — done on `feat/cinematic-motion` and verified on USB
+  hardware (all controls, 2D gyro tilt with Recenter, stick and gyro/accel
+  panels). Typecheck, production build and fake-snapshot renderer harness pass;
+  Bluetooth hardware check pending. Snapshot/parsing changes are additive and
+  isolated to `src/shared` + `src/main`; preload/IPC, sound, lightbar, battery,
+  connection, output and FPS tier logic untouched.
+  - Snapshot gains `inputs`: 17 buttons, L2/R2 pressure, left/right stick axes,
+    two touch slots and `motion` (calibrated gyro/accel X/Y/Z plus orientation
+    pitch/yaw/roll/tiltPitch/tiltRoll). Main quantises triggers 1/64, sticks
+    0.01, touch 1/32, motion axes 1/128 and angles 0.005 rad, so `snapshotKey`
+    changes only on visible steps on the existing 16 ms tick. Motion is sampled
+    on every second publish tick (30 Hz max) and cached between samples; it is
+    neutral while disconnected, stale or `provider.limited`, and missing or
+    malformed motion becomes `available: false` with zeros without throwing.
+    Inputs are neutral while disconnected or stale; missing touchpad data
+    yields inactive points without throwing.
   - Holds: cross, circle, square, triangle, d-pad, L1, R1, L3, R3, create,
     options, PS, mute and touchpad click fill solid with `--lightbar`, stroke
     `--lightbar`, press-in scale 0.94 and 12-unit lightbar drop-shadow glow;
-    instant on press and instant off on release. No pulse or flash from live
-    input (`pulsePart` stays available for the dev pill only). L3/R3 also light
-    the stick ring; blur clears held visuals until buttons release. Shoulder
-    HUD L1/R1 lamps and L2/R2 bars and percentages are live.
+    instant on press and instant off on release. Press feedback is the solid
+    held state only; a press ripple was intentionally dropped (`pulsePart`
+    stays available for the dev pill only). L3/R3 also light the stick ring;
+    blur clears held visuals until buttons release. Shoulder HUD L1/R1 lamps
+    and L2/R2 bars and percentages are live.
   - L2/R2: `--l2-pull` / `--r2-pull` on `.scene-connected` drive a linear
     `color-mix` fill/stroke plus two unfiltered halo copies behind each trigger
     and the existing HUD bars; 80 ms linear smoothing, no filters; 0% matches
-    idle; release returns smoothly. Reduced motion drops the transition.
+    idle; release returns smoothly. Reduced motion drops the transition. On
+    blur the pull vars, HUD bars and percentages clear; focus restores them.
+  - Motion/tilt: `useControllerTilt.ts` uses gravity-referenced
+    `tiltPitch`/`tiltRoll` (no drift, no yaw), clamps ±16°, deadband ~1.5°,
+    ~90 ms exponential smoothing and a rAF loop that runs only while moving
+    and pauses while hidden. `TILT_ROLL_SIGN` / `TILT_PITCH_SIGN` are named
+    constants at the top of the file. Tilt is owned by `.controller-media`
+    only; idle float (`.controller-float`) and mouse parallax
+    (`.controller-position`) are untouched. Boot/connect/disconnect camera
+    transforms target a `.controller-camera` wrapper so they cannot overwrite
+    tilt. Reduced motion shows no tilt; disconnect clears tilt and resets the
+    baseline; Recenter is renderer-side (no new IPC).
+  - Gyro/Accel HUD: `05 GYRO` (X/Y/Z + Recenter button) sits under Stick L and
+    `06 ACCEL` (X/Y/Z) under Stick R, in the HUD panel style. Unavailable
+    motion shows `No data` and `--`; both are hidden when disconnected. Compact
+    panel spacing plus a short-window rule keep all three panels per column
+    inside the stage at 1000×660 and 1200×780.
   - Touchpad: up to two glowing lightbar-colour dots at their real touchpad
     position on the FX canvas; moving fingers leave a capped 24-point / ~0.22 s
     fading trail; hold keeps the dot; lift fades the trail; no touchpad data
     shows no dots. Reduced motion shows static dots via a DOM overlay, no trail.
+    Touch dots map through invisible SVG probe circles so they follow the
+    tilted/perspective controller; stick markers and trigger visuals are inside
+    the SVG and transform with it.
   - Sticks: main reads the library's radial deadzone/unit-circle vector
     (`analog.vector`) and rounds stick axes to 0.01 (finer than the 1/64
     trigger steps, still low IPC); renderer clamps the offset by magnitude and
@@ -208,17 +232,25 @@ gets built early.
     disconnected; scope hidden at 1000x660, numbers shown; static in reduced
     motion). Trails/dots clear on disconnect, hidden window, blur and reduced
     motion; effects pause while hidden.
+  - Renderer harness checked tilt, Recenter, blur/focus trigger clear, `No data`,
+    reduced motion, disconnect and both viewports (1000×660 / 1200×780) with no
+    console errors. Hardware check pending.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
   screenshot-verified. Stage 2 was checked with harness screenshots/metrics
   (not hands-on by eye) at 1200×780; the dock blip and `pulsePart` were not
   screenshot-verified.
-- Live input visuals were checked with a fake-snapshot renderer harness
-  (pressed classes, pulse wiring, trigger vars, stick offsets, touch canvas
-  drawing, missing touchpad, disconnect, no console errors), not yet hands-on
-  with a controller over USB or Bluetooth. Touchpad over Bluetooth needs an
-  explicit check (report 0x01 omits touchpad until full 0x31 reports arrive).
+- Phase 2 live input visuals and motion/tilt were checked on USB hardware and
+  with a fake-snapshot renderer harness and screenshots at 1200×780 and
+  1000×660 (tilt, Recenter, blur/focus trigger clear, `No data`, reduced
+  motion, disconnect, no console errors). USB check covered all controls,
+  2D gyro tilt with Recenter, and the stick and gyro/accel panels. Bluetooth
+  hardware check pending: every control individually over BT; Touchpad and Mute
+  over Bluetooth (report 0x01 omits them until feature report 0x05 switches to
+  full 0x31 reports); gyro/accel/orientation values, axes, update rate and
+  drift over BT; touch dots, stick markers and trigger visuals while tilted;
+  and 60 fps / tier 1 with stick circles, touch and tilt.
 - Link/Power side panels: layout and the `No link` / `--` placeholders were
   checked at 1000×660 / 1200×780 / 1920×1080; live values are not yet checked
   on hardware or across USB/BT reconnects.
@@ -230,9 +262,10 @@ gets built early.
 
 **Known issues**
 - **UI redesign in progress**: cinematic motion stages 1 and 2, the energy
-  blade plus sound, and the first live input pieces are done; the FPS tier
-  stayed 1 during the automated checks (confirm in the dev pill during
-  hands-on use). Phase 2 gyro/accel/orientation tilt is still to come.
+  blade plus sound, and Phase 2 live inputs (all controls, 2D gyro tilt with
+  Recenter, stick and gyro/accel panels) are done on USB; Bluetooth hardware
+  check pending. The FPS tier stayed 1 during the automated checks (confirm in
+  the dev pill during hands-on use).
 - Battery is 10% granularity; no history, tray or alerts yet.
 - Lightbar colour is inferred from battery state (the real colour is not
   readable); display only, never written to the controller.
@@ -240,15 +273,14 @@ gets built early.
   controller when `DualsenseManager` lands.
 
 **Next step**
-1. Finish the remaining Phase 2 live input piece: gyro/accel/orientation tilt
-   on the floating controller.
-2. Hands-on eye/hardware check of live input visuals (each button hold, slow
-   L2/R2 pull, touchpad hold and trail, sticks, disconnect clears everything;
-   USB and Bluetooth).
-3. Hands-on eye check of cinematic motion stage 2 (`pulsePart`, hyperspace
+1. Phase 2 Bluetooth hardware check: every button/d-pad/L1/R1/L3/R3/create/
+   options/PS/mute, slow L2/R2 pulls, sticks, touchpad hold/trail over BT,
+   gyro/accel orientation and tilt, Recenter, disconnect clears everything,
+   and 60 fps / tier 1 in the dev pill with stick circles, touch and tilt.
+2. Hands-on eye check of cinematic motion stage 2 (`pulsePart`, hyperspace
    page change and dock blip, idle layer) if still pending.
-4. Then Phase 3 — Guided Full Test.
-5. Then Phase 3.5 — Feel (manual rumble, adaptive trigger modes, live preview,
+3. Then Phase 3 — Guided Full Test.
+4. Then Phase 3.5 — Feel (manual rumble, adaptive trigger modes, live preview,
    presets, safety stops; planned, not built).
 
 **Decisions**
@@ -699,12 +731,12 @@ live numbers don't jiggle. Same fonts as before; no webfont dependency.
   items (~230 ms). Dock hover/focus/press feedback is immediate.
 - Connect/disconnect: controller and empty-bay scenes crossfade over ~250 ms;
   the ring/readout update with the connection state.
-- Button press: part highlight via the SVG's id + a 400 ms floor ripple
-  (Phase 2); dock change uses the same transition.
+- Button press: solid held state via the SVG's id + press-in scale/glow
+  (Phase 2); a ripple was intentionally dropped. Dock change uses the same
+  transition.
 - All loops pause when the window is hidden/minimized (renderer visibility
   listener) and when `prefers-reduced-motion: reduce`: float, charging sweep,
-  lightbar pulse, pad pulse, ripple, beam and page/scene transitions become
-  immediate.
+  lightbar pulse, pad pulse, beam and page/scene transitions become immediate.
 - No animation library in Phase 1; gsap enters only for Phase 4 ignition
   timelines.
 
@@ -772,10 +804,11 @@ the cable updates state within ~1 s, no renderer Node access.
 ### Phase 2 — Live inputs
 Extend snapshot: face buttons, dpad, bumpers, triggers (pressure), sticks
 (x/y + magnitude), touchpad points + click, gyro/accel + orientation. The
-floating controller reacts, tilts with gyro, and emits a ripple on each press;
-the L1/R1/L2/R2 HUD comes alive with fill bars; a live HUD readout sits beside
-it. Calibration-aware values straight from the library. No recording, no tests
-yet.
+floating controller reacts, tilts with gyro/accel orientation, and shows a
+solid held state on each press (a ripple was intentionally dropped); the
+L1/R1/L2/R2 HUD comes alive with fill bars; live Gyro/Accel readouts sit
+beside it. Calibration-aware values straight from the library. No recording,
+no tests yet.
 *Check:* every control individually over USB and BT; 60 fps with stick circles.
 
 ### Phase 3 — Guided Full Test

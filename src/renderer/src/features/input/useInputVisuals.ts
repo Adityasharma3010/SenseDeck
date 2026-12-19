@@ -113,6 +113,62 @@ interface StickMarkers {
 
 const MARKERS = new WeakMap<HTMLElement, StickMarkers>()
 
+interface TouchProbes {
+  svg: SVGSVGElement
+  pad: SVGGraphicsElement
+  group: SVGGElement
+  probes: [SVGCircleElement, SVGCircleElement]
+  bbox: { x: number; y: number; width: number; height: number }
+}
+
+const TOUCH_PROBES = new WeakMap<HTMLElement, TouchProbes>()
+
+/**
+ * Tiny invisible SVG circles placed at the mapped touch coordinates. Reading
+ * their client rects lets CSS transforms on `.controller-media` (3D tilt,
+ * perspective, GSAP float, parallax) place canvas touch dots exactly.
+ */
+function ensureTouchProbes(host: HTMLElement, pad: SVGGraphicsElement): TouchProbes | null {
+  const svg = host.querySelector<SVGSVGElement>('svg')
+  if (!svg) return null
+  const cached = TOUCH_PROBES.get(host)
+  if (cached && cached.svg === svg && cached.pad === pad && cached.group.isConnected) {
+    return cached
+  }
+  try {
+    const bbox = pad.getBBox()
+    if (bbox.width <= 0 || bbox.height <= 0 || !pad.parentNode) return null
+    const group = svgEl('g', { class: 'touch-probes', 'aria-hidden': 'true' })
+    const probes: [SVGCircleElement, SVGCircleElement] = [
+      svgEl('circle', { class: 'touch-probe', r: 0.5, fill: '#000', opacity: 0 }),
+      svgEl('circle', { class: 'touch-probe', r: 0.5, fill: '#000', opacity: 0 })
+    ]
+    group.append(probes[0], probes[1])
+    pad.parentNode.append(group)
+    const next: TouchProbes = {
+      svg,
+      pad,
+      group,
+      probes,
+      bbox: { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height }
+    }
+    TOUCH_PROBES.set(host, next)
+    return next
+  } catch {
+    return null
+  }
+}
+
+function placeTouchProbe(
+  probe: SVGCircleElement,
+  bbox: TouchProbes['bbox'],
+  nx: number,
+  ny: number
+): void {
+  probe.setAttribute('cx', (bbox.x + nx * bbox.width).toFixed(2))
+  probe.setAttribute('cy', (bbox.y + ny * bbox.height).toFixed(2))
+}
+
 function svgEl<K extends keyof SVGElementTagNameMap>(
   tag: K,
   attrs: Record<string, string | number>
@@ -321,10 +377,7 @@ export function useInputVisuals(
       return
     }
 
-    const fingers: TouchFingerFx[] = []
-    const dots: StaticTouchDot[] = []
-
-    for (let slot = 0; slot < 2; slot += 1) {
+    const entries = [0, 1].map((slot) => {
       const point = points[slot]
       const active =
         Boolean(point?.active) &&
@@ -332,22 +385,51 @@ export function useInputVisuals(
         typeof point.y === 'number' &&
         Number.isFinite(point.x) &&
         Number.isFinite(point.y)
+      if (!active) return { slot, active: false, nx: 0, ny: 0 }
+      return {
+        slot,
+        active: true,
+        nx: (Math.min(1, Math.max(-1, point.x)) + 1) / 2,
+        ny: (Math.min(1, Math.max(-1, point.y)) + 1) / 2
+      }
+    })
 
-      if (!active) {
-        fingers.push({ slot, active: false, x: 0, y: 0, color })
+    const probes = ensureTouchProbes(host, pad)
+    const screenPositions: Array<{ x: number; y: number } | null> = [null, null]
+    if (probes) {
+      for (const entry of entries) {
+        if (entry.active) placeTouchProbe(probes.probes[entry.slot], probes.bbox, entry.nx, entry.ny)
+      }
+      for (const entry of entries) {
+        if (!entry.active) continue
+        const rect = probes.probes[entry.slot].getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) {
+          screenPositions[entry.slot] = {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2
+          }
+        }
+      }
+    }
+
+    const fingers: TouchFingerFx[] = []
+    const dots: StaticTouchDot[] = []
+
+    for (const entry of entries) {
+      if (!entry.active) {
+        fingers.push({ slot: entry.slot, active: false, x: 0, y: 0, color })
         continue
       }
 
-      const nx = (Math.min(1, Math.max(-1, point.x)) + 1) / 2
-      const ny = (Math.min(1, Math.max(-1, point.y)) + 1) / 2
-      const screenX = padRect.left + nx * padRect.width
-      const screenY = padRect.top + ny * padRect.height
+      const mapped = screenPositions[entry.slot]
+      const screenX = mapped ? mapped.x : padRect.left + entry.nx * padRect.width
+      const screenY = mapped ? mapped.y : padRect.top + entry.ny * padRect.height
 
-      fingers.push({ slot, active: true, x: screenX, y: screenY, color })
+      fingers.push({ slot: entry.slot, active: true, x: screenX, y: screenY, color })
 
       if (reducedMotion) {
         dots.push({
-          slot,
+          slot: entry.slot,
           leftPct: ((screenX - hostRect.left) / hostRect.width) * 100,
           topPct: ((screenY - hostRect.top) / hostRect.height) * 100,
           color

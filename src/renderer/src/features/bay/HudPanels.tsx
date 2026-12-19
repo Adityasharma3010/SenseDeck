@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import type { ControllerSnapshot } from '../../../../shared/controller'
+import type { ControllerSnapshot, MotionInputs } from '../../../../shared/controller'
 import { batteryPercent, transportLabel } from '../../lib/battery'
 import { ScrambleValue } from '../motion/ScrambleValue'
 import { StickScope } from '../input/StickScope'
+import { recenterTilt } from '../input/useControllerTilt'
 
 const CHARGE_LABEL: Record<ControllerSnapshot['battery']['charge'], string> = {
   charging: 'Charging',
@@ -55,27 +56,41 @@ function HudPanel({
   index,
   title,
   live,
+  state,
+  compact = false,
   children
 }: {
   index: string
   title: string
   live: boolean
+  state?: string
+  compact?: boolean
   children: ReactNode
 }) {
   return (
-    <section className={`hud-panel ${live ? '' : 'is-idle'}`} aria-label={title}>
+    <section
+      className={`hud-panel ${live ? '' : 'is-idle'}${compact ? ' hud-panel--compact' : ''}`}
+      aria-label={title}
+    >
       <header className="hud-panel-head">
         <span className="hud-panel-id">{index}</span>
         <h2>{title}</h2>
         <span className="hud-panel-state">
           <span className="hud-panel-dot" aria-hidden="true" />
-          {live ? 'Online' : 'No link'}
+          {state ?? (live ? 'Online' : 'No link')}
         </span>
       </header>
       <div className="hud-panel-rule" aria-hidden="true" />
       {children}
     </section>
   )
+}
+
+function formatSigned(value: number): string {
+  if (!Number.isFinite(value)) return '--'
+  const normalized = Math.abs(value) < 0.005 ? 0 : value
+  const text = Math.abs(normalized).toFixed(2)
+  return normalized > 0.005 ? `+${text}` : normalized < -0.005 ? `-${text}` : text
 }
 
 function HudRows({ children }: { children: ReactNode }) {
@@ -188,9 +203,62 @@ function StickPanel({
   )
 }
 
+function GyroPanel({ motion }: { motion: MotionInputs }) {
+  const available = motion.available
+  const row = (value: number): string => (available ? formatSigned(value) : '--')
+
+  return (
+    <HudPanel
+      index="05"
+      title="Gyro"
+      live={available}
+      state={available ? 'Online' : 'No data'}
+      compact
+    >
+      <HudRows>
+        <HudRow label="X" value={row(motion.gyro.x)} />
+        <HudRow label="Y" value={row(motion.gyro.y)} />
+        <HudRow label="Z" value={row(motion.gyro.z)} />
+      </HudRows>
+      <button
+        type="button"
+        className="hud-action"
+        disabled={!available}
+        onClick={() =>
+          recenterTilt(motion.orientation.tiltPitch, motion.orientation.tiltRoll)
+        }
+      >
+        Recenter
+      </button>
+    </HudPanel>
+  )
+}
+
+function AccelPanel({ motion }: { motion: MotionInputs }) {
+  const available = motion.available
+  const row = (value: number): string => (available ? formatSigned(value) : '--')
+
+  return (
+    <HudPanel
+      index="06"
+      title="Accel"
+      live={available}
+      state={available ? 'Online' : 'No data'}
+      compact
+    >
+      <HudRows>
+        <HudRow label="X" value={row(motion.accel.x)} />
+        <HudRow label="Y" value={row(motion.accel.y)} />
+        <HudRow label="Z" value={row(motion.accel.z)} />
+      </HudRows>
+    </HudPanel>
+  )
+}
+
 export function BayTelemetry({ snapshot }: { snapshot: ControllerSnapshot }) {
   const connected = snapshot.connected
   const buttons = snapshot.inputs.buttons
+  const motion = snapshot.inputs.motion
   return (
     <>
       <div className="bay-telemetry bay-telemetry--left">
@@ -198,12 +266,14 @@ export function BayTelemetry({ snapshot }: { snapshot: ControllerSnapshot }) {
         {connected && (
           <StickPanel index="03" title="Stick L" side="left" pressed={buttons.l3} />
         )}
+        {connected && <GyroPanel motion={motion} />}
       </div>
       <div className="bay-telemetry bay-telemetry--right">
         <PowerPanel snapshot={snapshot} />
         {connected && (
           <StickPanel index="04" title="Stick R" side="right" pressed={buttons.r3} />
         )}
+        {connected && <AccelPanel motion={motion} />}
       </div>
     </>
   )
