@@ -44,6 +44,13 @@ function createWindow(): BrowserWindow {
     callback(false)
   })
 
+  // Output safety: any loss of the foreground window stops active output.
+  const stopOutput = (): void => controllerService.stopOutput()
+  window.on('blur', stopOutput)
+  window.on('hide', stopOutput)
+  window.on('minimize', stopOutput)
+  window.on('close', stopOutput)
+
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
   if (rendererUrl) {
     void window.loadURL(rendererUrl)

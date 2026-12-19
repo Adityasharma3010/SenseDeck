@@ -5,6 +5,8 @@ export const CONTROLLER_CHANNELS = {
 
 export type Transport = 'usb' | 'bluetooth'
 
+export type InputReportMode = 'full' | 'limited'
+
 export type ChargeState =
   | 'charging'
   | 'discharging'
@@ -84,6 +86,20 @@ export interface ControllerInputs {
     left: StickPosition
     right: StickPosition
   }
+  /**
+   * Deadzone-free stick axes, same sign and range as `sticks`, straight from
+   * the library's raw axis state. Used for diagnostics such as drift tests.
+   */
+  rawSticks: {
+    left: StickPosition
+    right: StickPosition
+  }
+  /**
+   * HID input report mode of the live link. USB is always `full`; Bluetooth is
+   * `limited` when the library is receiving 0x01 reports, `full` for 0x31, and
+   * null when disconnected or not yet known.
+   */
+  reportMode: InputReportMode | null
   touchpad: {
     /** Two HID touch slots; inactive slots carry zero coordinates. */
     points: [TouchPoint, TouchPoint]
@@ -152,6 +168,11 @@ export const NEUTRAL_INPUTS: ControllerInputs = {
     left: { x: 0, y: 0 },
     right: { x: 0, y: 0 }
   },
+  rawSticks: {
+    left: { x: 0, y: 0 },
+    right: { x: 0, y: 0 }
+  },
+  reportMode: null,
   touchpad: {
     points: [
       { active: false, x: 0, y: 0 },

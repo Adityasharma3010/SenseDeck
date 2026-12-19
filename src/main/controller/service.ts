@@ -5,10 +5,12 @@ import {
   INITIAL_CONTROLLER_SNAPSHOT,
   type ControllerInputs,
   type ControllerSnapshot,
+  type InputReportMode,
   type MotionInputs,
   type TouchPoint
 } from '../../shared/controller'
 import { buildControllerSnapshot, neutralInputs, neutralMotion, snapshotKey } from './snapshot'
+import { ControllerOutputService } from './output'
 
 const TICK_MS = 16
 const HEARTBEAT_MS = 1000
@@ -25,10 +27,24 @@ const CONNECT_CONFIRM_MS = 400
 // reports, so its "changes" are only real if a report arrived just before.
 const REPORT_GRACE_MS = 500
 
+/** Raw library axis value (-1..1), without deadzone; malformed input becomes 0. */
+function readRawAxis(axis: { state?: number } | undefined): number {
+  const value = axis?.state
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
 export class ControllerService {
   private window: BrowserWindow | null = null
   private controller: Dualsense | null = null
   private timer: ReturnType<typeof setInterval> | null = null
+  private readonly output: ControllerOutputService
+
+  constructor() {
+    this.output = new ControllerOutputService({
+      getController: () => this.controller,
+      isLinkLive: () => this.linkFresh()
+    })
+  }
 
   private connected = false
   private wireless = false
@@ -83,11 +99,21 @@ export class ControllerService {
     return { ...this.current, updatedAt: Date.now() }
   }
 
+  getOutputService(): ControllerOutputService {
+    return this.output
+  }
+
+  /** Safety stop for main-process window lifecycle events (blur/hide/minimize/close). */
+  stopOutput(): void {
+    this.output.stopAll()
+  }
+
   stop(): void {
     if (this.stopped) return
     this.stopped = true
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.output.stopAll()
     this.controller?.dispose()
     this.controller = null
   }
@@ -136,7 +162,10 @@ export class ControllerService {
           this.burstStartAt = 0
           this.motionTick = 0
           this.motionCache = null
-          if (wasConnected) console.log('[controller] disconnected')
+          if (wasConnected) {
+            this.output.stopAll()
+            console.log('[controller] disconnected')
+          }
         }
         this.lastColorRead = 0
         this.refresh()
@@ -249,6 +278,17 @@ export class ControllerService {
           left: readStick(controller.left.analog),
           right: readStick(controller.right.analog)
         },
+        rawSticks: {
+          left: {
+            x: readRawAxis(controller.left.analog?.x),
+            y: readRawAxis(controller.left.analog?.y)
+          },
+          right: {
+            x: readRawAxis(controller.right.analog?.x),
+            y: readRawAxis(controller.right.analog?.y)
+          }
+        },
+        reportMode: this.readReportMode(controller),
         touchpad: {
           points: [
             readTouch(controller.touchpad?.left),
@@ -261,6 +301,19 @@ export class ControllerService {
       console.error('[controller] failed to read inputs', error)
       return neutralInputs()
     }
+  }
+
+  /**
+   * USB always reports full. Bluetooth is `limited` only while the library is
+   * receiving 0x01 reports; before the first report sets `provider.limited`,
+   * the mode is unknown (null), never guessed.
+   */
+  private readReportMode(controller: Dualsense): InputReportMode | null {
+    if (!this.wireless) return 'full'
+    const limited = controller.hid.provider.limited
+    if (limited === true) return 'limited'
+    if (limited === false) return 'full'
+    return null
   }
 
   private readMotionForTick(controller: Dualsense, sample: boolean): MotionInputs {
@@ -432,6 +485,7 @@ export class ControllerService {
     this.lastColorRead = 0
     this.motionTick = 0
     this.motionCache = null
+    this.output.stopAll()
     this.releaseProvider()
     console.log('[controller] disconnected (link went silent)')
   }

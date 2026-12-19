@@ -4,6 +4,7 @@ import {
   type ControllerApi,
   type ControllerSnapshot
 } from '../shared/controller'
+import { OUTPUT_CHANNELS, type OutputApi } from '../shared/output'
 
 const controller: ControllerApi = {
   getState: () => ipcRenderer.invoke(CONTROLLER_CHANNELS.getState),
@@ -18,4 +19,10 @@ const controller: ControllerApi = {
   }
 }
 
-contextBridge.exposeInMainWorld('senseDeck', { controller })
+const output: OutputApi = {
+  rumble: (params) => ipcRenderer.invoke(OUTPUT_CHANNELS.rumble, params),
+  lightbar: (params) => ipcRenderer.invoke(OUTPUT_CHANNELS.lightbar, params),
+  stopAll: () => ipcRenderer.invoke(OUTPUT_CHANNELS.stopAll)
+}
+
+contextBridge.exposeInMainWorld('senseDeck', { controller, output })

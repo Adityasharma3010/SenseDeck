@@ -7,13 +7,40 @@ import { useControllerArtChoice } from '../../lib/bodyColorPreference'
 import { useMotion } from '../../features/motion/MotionProvider'
 import { useInputVisuals } from '../../features/input/useInputVisuals'
 import { useControllerTilt } from '../../features/input/useControllerTilt'
+import {
+  CONTROLLER_PART_IDS,
+  PART_STATE_ATTRIBUTE,
+  mapPartStates,
+  type PartStateMap
+} from '../../features/scan/partStates'
+
+export type ControllerGraphicVariant = 'bay' | 'scan'
+
+interface ControllerGraphicProps {
+  snapshot: ControllerSnapshot
+  /** 'bay' keeps the live inputs/tilt/float; 'scan' is the static X-ray shell. */
+  variant?: ControllerGraphicVariant
+  /** Scan only: part outline states from partStates.ts. */
+  partStates?: PartStateMap
+}
 
 /**
  * Renders the selected prepared controller SVG inline. Each colourway is its
  * own file, loaded lazily; the SVG's style block is scoped to `.ds-controller`
  * and only the lightbar takes a host variable (`--lightbar`, from the battery).
  */
-export function ControllerGraphic({ snapshot }: { snapshot: ControllerSnapshot }) {
+export function ControllerGraphic({
+  snapshot,
+  variant = 'bay',
+  partStates
+}: ControllerGraphicProps) {
+  if (variant === 'scan') {
+    return <ScanControllerGraphic snapshot={snapshot} partStates={partStates} />
+  }
+  return <BayControllerGraphic snapshot={snapshot} />
+}
+
+function BayControllerGraphic({ snapshot }: { snapshot: ControllerSnapshot }) {
   const [choice] = useControllerArtChoice()
   const art = resolveArt(choice, snapshot.bodyColor)
   const svg = useControllerArtwork(art.id)
@@ -83,6 +110,45 @@ export function ControllerGraphic({ snapshot }: { snapshot: ControllerSnapshot }
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Static X-ray shell: same inline artwork, no float, tilt, input visuals or
+ * canvas. Part states are written as a data attribute with solid CSS classes.
+ */
+function ScanControllerGraphic({
+  snapshot,
+  partStates
+}: {
+  snapshot: ControllerSnapshot
+  partStates?: PartStateMap
+}) {
+  const [choice] = useControllerArtChoice()
+  const art = resolveArt(choice, snapshot.bodyColor)
+  const svg = useControllerArtwork(art.id)
+  const hostRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const states = mapPartStates(partStates)
+    for (const partId of CONTROLLER_PART_IDS) {
+      const element = host.querySelector<Element>(`#${CSS.escape(partId)}`)
+      if (!element) continue
+      element.setAttribute(PART_STATE_ATTRIBUTE, states[partId])
+    }
+  }, [svg, partStates])
+
+  return (
+    <div className="scan-controller">
+      <div
+        ref={hostRef}
+        className="controller-svg is-xray"
+        // Build-time asset from this repository, not user input.
+        dangerouslySetInnerHTML={{ __html: svg ?? '' }}
+      />
     </div>
   )
 }

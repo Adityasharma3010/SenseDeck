@@ -30,7 +30,7 @@ function PageContent({
     case 'bay':
       return <BayPage snapshot={snapshot} />
     case 'scan':
-      return <ScanPage />
+      return <ScanPage snapshot={snapshot} />
     case 'forge':
       return <ForgePage />
     case 'tools':

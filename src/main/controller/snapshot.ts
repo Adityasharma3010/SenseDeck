@@ -4,7 +4,9 @@ import {
   type ChargeState,
   type ControllerInputs,
   type ControllerSnapshot,
+  type InputReportMode,
   type MotionInputs,
+  type StickPosition,
   type TouchPoint,
   type Vec3
 } from '../../shared/controller'
@@ -13,6 +15,8 @@ import {
 export const ANALOG_STEPS = 64
 /** Sticks are rounded to 0.01 so the readout and dot match smoothly while moving. */
 export const STICK_STEPS = 100
+/** Raw axes keep the 8-bit HID resolution (~2/255) without the deadzone. */
+export const RAW_STICK_STEPS = 128
 /** Touch coordinates are snapped to a coarser grid so sensor jitter does not publish every tick. */
 export const TOUCH_STEPS = 32
 /** Motion axes are snapped to ~1/128; angles to 0.005 rad (~0.29 deg). */
@@ -51,6 +55,11 @@ export function neutralInputs(): ControllerInputs {
       left: { ...NEUTRAL_INPUTS.sticks.left },
       right: { ...NEUTRAL_INPUTS.sticks.right }
     },
+    rawSticks: {
+      left: { ...NEUTRAL_INPUTS.rawSticks.left },
+      right: { ...NEUTRAL_INPUTS.rawSticks.right }
+    },
+    reportMode: null,
     touchpad: {
       points: [
         { ...NEUTRAL_INPUTS.touchpad.points[0] },
@@ -141,6 +150,18 @@ function sanitizeTouch(point: TouchPoint | undefined): TouchPoint {
   }
 }
 
+function sanitizeRawStick(stick: StickPosition | undefined): StickPosition {
+  if (!stick) return { x: 0, y: 0 }
+  return {
+    x: quantizeSigned(stick.x, RAW_STICK_STEPS),
+    y: quantizeSigned(stick.y, RAW_STICK_STEPS)
+  }
+}
+
+function sanitizeReportMode(mode: InputReportMode | null | undefined): InputReportMode | null {
+  return mode === 'full' || mode === 'limited' ? mode : null
+}
+
 /** Quantises raw library inputs; buttons stay as reported. */
 export function quantizeInputs(inputs: ControllerInputs): ControllerInputs {
   return {
@@ -159,6 +180,11 @@ export function quantizeInputs(inputs: ControllerInputs): ControllerInputs {
         y: quantizeSigned(inputs.sticks.right.y, STICK_STEPS)
       }
     },
+    rawSticks: {
+      left: sanitizeRawStick(inputs.rawSticks?.left),
+      right: sanitizeRawStick(inputs.rawSticks?.right)
+    },
+    reportMode: sanitizeReportMode(inputs.reportMode),
     touchpad: {
       points: [
         sanitizeTouch(inputs.touchpad?.points?.[0]),

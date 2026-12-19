@@ -1,0 +1,968 @@
+import {
+  BLUETOOTH_LIMITED_LABEL,
+  STICK_RANGE_THRESHOLDS,
+  STICK_DRIFT_THRESHOLDS,
+  TRIGGER_RANGE_THRESHOLDS,
+  TOUCHPAD_SPAN_THRESHOLDS,
+  GYRO_THRESHOLDS,
+  TILT_RANGE_THRESHOLDS,
+  type TestMeasuredValues,
+  type TestOutcome,
+  type TestStepId,
+  type TestStepResult
+} from '../../../../shared/guidedTest'
+import type { ControllerInputs, InputReportMode, Transport } from '../../../../shared/controller'
+import {
+  BUTTON_DEFINITIONS,
+  DRIFT_MOVE_TOLERANCE,
+  STICK_DIRECTIONS,
+  areButtonsComplete,
+  canRecordStep,
+  classifyButtonList,
+  classifyDriftMagnitude,
+  classifyStickRangeDirections,
+  classifyTrigger,
+  createGyroTrack,
+  createTouchpadTrack,
+  createTriggersTrack,
+  emptyStickRangePeaks,
+  evaluateButtons,
+  evaluateGyro,
+  evaluateStickDrift,
+  evaluateStickRange,
+  evaluateTouchpad,
+  evaluateTriggers,
+  gyroTiltRanges,
+  isBluetoothLimited,
+  isReportModeUnresolved,
+  requiredButtonKeys,
+  stickRadialMagnitude,
+  triggersComplete,
+  updateGyroTrack,
+  updateStickPeaks,
+  updateTouchpadTrack,
+  updateTriggerTrack,
+  type ButtonCheck,
+  type ButtonKey,
+  type GyroTrack,
+  type StickDriftMax,
+  type StickPosition,
+  type StickRangeDirectionResult,
+  type StickRangePeaks,
+  type TouchpadTrack,
+  type TriggersTrack
+} from './measurements'
+import type { ControllerPartId, PartState, PartStateMap } from './partStates'
+import {
+  LIGHT_EFFECTS,
+  RUMBLE_EFFECTS,
+  RUMBLE_TEST_INTENSITY,
+  confirmationValue,
+  effectDefinitions,
+  evaluateOutputConfirmations,
+  type OutputConfirm,
+  type OutputConfirmations,
+  type OutputEffectId
+} from './outputTests'
+import {
+  BLUETOOTH_CHECK_ITEMS,
+  evaluateBluetoothCheck,
+  type BluetoothCheckItems
+} from './bluetoothCheck'
+
+export type MeasuredStepId =
+  | 'buttons'
+  | 'stick-range'
+  | 'stick-drift'
+  | 'triggers'
+  | 'touchpad'
+  | 'gyro'
+  | 'rumble'
+  | 'lights'
+  | 'bluetooth-check'
+
+export const MEASURED_STEP_IDS: readonly MeasuredStepId[] = [
+  'buttons',
+  'stick-range',
+  'stick-drift',
+  'triggers',
+  'touchpad',
+  'gyro',
+  'rumble',
+  'lights',
+  'bluetooth-check'
+]
+
+export type OutputStepId = 'rumble' | 'lights'
+
+export interface OutputRunState {
+  confirmations: OutputConfirmations
+  /** Per-effect last send result; undefined = not attempted. */
+  sent: Partial<Record<OutputEffectId, boolean>>
+  sending: OutputEffectId | null
+  /** Last send failure reason, e.g. 'not-connected'. */
+  errorReason: string | null
+  /** True when restore-to-blue succeeded after sequence/exit. */
+  restoreOk: boolean | null
+}
+
+export interface BluetoothRunState {
+  /** Manual items checked by the user. */
+  items: BluetoothCheckItems
+  /** Live observation of inputs streaming during the check. */
+  streaming: { buttons: boolean; touchpadSurface: boolean; motion: boolean }
+}
+
+export function createOutputRunState(): OutputRunState {
+  return {
+    confirmations: {},
+    sent: {},
+    sending: null,
+    errorReason: null,
+    restoreOk: null
+  }
+}
+
+export function createBluetoothRunState(): BluetoothRunState {
+  return {
+    items: {},
+    streaming: { buttons: false, touchpadSurface: false, motion: false }
+  }
+}
+
+export type GuidedPhase = 'idle' | 'running' | 'awaiting-user' | 'recorded'
+
+const LIVE_COMMIT_MS = 100
+
+export interface GuidedLiveView {
+  stepId: MeasuredStepId
+  phase: GuidedPhase
+  interrupted: boolean
+  complete: boolean
+  transport: Transport
+  reportMode: InputReportMode | null
+  buttons?: {
+    checks: ButtonCheck[]
+    done: number
+    required: number
+  }
+  range?: {
+    peaks: StickRangePeaks
+    directions: StickRangeDirectionResult[]
+    outcome: TestOutcome
+  }
+  drift?: {
+    maxima: StickDriftMax
+    elapsedMs: number
+    restarted: boolean
+    sampling: boolean
+    leftOutcome: TestOutcome
+    rightOutcome: TestOutcome
+    outcome: TestOutcome
+  }
+  triggers?: {
+    l2: { peak: number; end: number | null; armed: boolean; released: boolean; outcome: TestOutcome }
+    r2: { peak: number; end: number | null; armed: boolean; released: boolean; outcome: TestOutcome }
+    outcome: TestOutcome
+  }
+  touchpad?: {
+    seen: boolean
+    twoFingers: boolean
+    xSpan: number
+    ySpan: number
+    outcome: TestOutcome | null
+  }
+  gyro?: {
+    gyroPeak: { x: number; y: number; z: number }
+    pitchRange: number
+    rollRange: number
+    motionAvailable: boolean
+    outcome: TestOutcome | null
+  }
+  outputs?: {
+    stepId: OutputStepId
+    effects: Array<{
+      id: OutputEffectId
+      label: string
+      sent: boolean | undefined
+      confirmation: OutputConfirm | undefined
+    }>
+    errorReason: string | null
+    restoreOk: boolean | null
+    outcome: TestOutcome
+    bluetoothNote: boolean
+  }
+  bluetooth?: {
+    streaming: { buttons: boolean; touchpadSurface: boolean; motion: boolean }
+    items: BluetoothCheckItems
+    outcome: TestOutcome
+  }
+}
+
+export interface ActiveRun {
+  stepId: MeasuredStepId
+  transport: Transport
+  reportMode: InputReportMode | null
+  interrupted: boolean
+  complete: boolean
+  samples: number
+  outcome: TestOutcome | null
+  pressedSeen: Set<ButtonKey>
+  releasedSeen: Set<ButtonKey>
+  rangePeaks: StickRangePeaks
+  rangeSig: string
+  driftMax: StickDriftMax
+  driftMinLeft: number
+  driftMaxLeft: number
+  driftMinRight: number
+  driftMaxRight: number
+  driftPrimed: boolean
+  driftElapsedMs: number
+  driftLastAt: number
+  driftRestarted: boolean
+  triggers: TriggersTrack
+  triggersSig: string
+  touchpad: TouchpadTrack
+  gyro: GyroTrack
+  gyroSig: string
+  output: OutputRunState
+  bluetooth: BluetoothRunState
+}
+
+export function createGuidedTestRun(
+  stepId: MeasuredStepId,
+  transport: Transport,
+  reportMode: InputReportMode | null
+): ActiveRun {
+  return {
+    stepId,
+    transport,
+    reportMode,
+    interrupted: false,
+    complete: false,
+    samples: 0,
+    outcome: null,
+    pressedSeen: new Set(),
+    releasedSeen: new Set(),
+    rangePeaks: emptyStickRangePeaks(),
+    rangeSig: '',
+    driftMax: { left: 0, right: 0 },
+    driftMinLeft: 0,
+    driftMaxLeft: 0,
+    driftMinRight: 0,
+    driftMaxRight: 0,
+    driftPrimed: false,
+    driftElapsedMs: 0,
+    driftLastAt: 0,
+    driftRestarted: false,
+    triggers: createTriggersTrack(),
+    triggersSig: '',
+    touchpad: createTouchpadTrack(),
+    gyro: createGyroTrack(),
+    gyroSig: '',
+    output: createOutputRunState(),
+    bluetooth: createBluetoothRunState()
+  }
+}
+
+function partStateForOutcome(outcome: TestOutcome): PartState | null {
+  if (outcome === 'pass') return 'pass'
+  if (outcome === 'check') return 'check'
+  if (outcome === 'fail') return 'fail'
+  if (outcome === 'skipped') return 'skipped'
+  if (outcome === 'unavailable-bluetooth') return 'unavailable'
+  return null
+}
+
+function setPart(map: PartStateMap, partId: ControllerPartId, state: PartState): void {
+  if (state !== 'idle') map[partId] = state
+}
+
+export function buildGuidedPartStates(run: ActiveRun, phase: GuidedPhase): PartStateMap {
+  const map: PartStateMap = {}
+  const recorded = phase === 'recorded'
+  const skipped = recorded && run.outcome === 'skipped'
+
+  if (run.stepId === 'buttons') {
+    const limited = isBluetoothLimited(run.transport, run.reportMode)
+    const unresolved =
+      run.transport === 'bluetooth' && run.reportMode === null && phase !== 'recorded'
+    for (const def of BUTTON_DEFINITIONS) {
+      const partId = def.partId as ControllerPartId
+      if (skipped) {
+        if (!(limited && def.key === 'mute')) setPart(map, partId, 'skipped')
+        continue
+      }
+      if (def.key === 'mute' && limited) {
+        setPart(map, partId, 'unavailable')
+        continue
+      }
+      if (def.key === 'mute' && unresolved) continue
+      if (run.releasedSeen.has(def.key)) {
+        setPart(map, partId, 'pass')
+      } else if (run.pressedSeen.has(def.key)) {
+        setPart(map, partId, 'active')
+      } else if (recorded && run.outcome === 'fail') {
+        setPart(map, partId, 'fail')
+      }
+    }
+    return map
+  }
+
+  if (run.stepId === 'stick-range') {
+    const sides: Array<['left' | 'right', ControllerPartId]> = [
+      ['left', 'left-stick'],
+      ['right', 'right-stick']
+    ]
+    for (const [side, partId] of sides) {
+      if (skipped) {
+        setPart(map, partId, 'skipped')
+        continue
+      }
+      const dirs = classifyStickRangeDirections(run.rangePeaks).filter(
+        (entry) => entry.side === side
+      )
+      const reached = dirs.filter((entry) => entry.outcome !== 'fail').length
+      if (recorded && run.outcome !== null) {
+        const worst = dirs.reduce<TestOutcome>(
+          (acc, entry) =>
+            entry.outcome === 'fail'
+              ? 'fail'
+              : entry.outcome === 'check' && acc !== 'fail'
+                ? 'check'
+                : acc,
+          'pass'
+        )
+        const state = partStateForOutcome(worst)
+        if (state) setPart(map, partId, state)
+      } else if (reached === dirs.length) {
+        const state = partStateForOutcome(
+          evaluateStickRange({ left: run.rangePeaks.left, right: run.rangePeaks.right })
+        )
+        if (state) setPart(map, partId, state)
+      } else if (reached > 0) {
+        setPart(map, partId, 'active')
+      }
+    }
+    return map
+  }
+
+  if (run.stepId === 'stick-drift') {
+    const sides: Array<['left' | 'right', ControllerPartId]> = [
+      ['left', 'left-stick'],
+      ['right', 'right-stick']
+    ]
+    for (const [side, partId] of sides) {
+      if (skipped) {
+        setPart(map, partId, 'skipped')
+        continue
+      }
+      if (run.complete || recorded) {
+        const state = partStateForOutcome(classifyDriftMagnitude(run.driftMax[side]))
+        if (state) setPart(map, partId, state)
+      } else if (run.driftPrimed || run.driftLastAt > 0) {
+        setPart(map, partId, 'active')
+      }
+    }
+    return map
+  }
+
+  if (run.stepId === 'triggers') {
+    if (skipped) {
+      setPart(map, 'l2', 'skipped')
+      setPart(map, 'r2', 'skipped')
+      return map
+    }
+    const sides: Array<['l2' | 'r2', ControllerPartId]> = [
+      ['l2', 'l2'],
+      ['r2', 'r2']
+    ]
+    for (const [side, partId] of sides) {
+      const track = run.triggers[side]
+      if (recorded && run.outcome !== null) {
+        const state = partStateForOutcome(
+          run.outcome === 'skipped' ? 'skipped' : classifyTrigger(track)
+        )
+        if (state) setPart(map, partId, state)
+      } else if (track.released) {
+        const state = partStateForOutcome(classifyTrigger(track))
+        if (state) setPart(map, partId, state)
+      } else if (track.armed) {
+        setPart(map, partId, 'active')
+      }
+    }
+    return map
+  }
+
+  if (run.stepId === 'touchpad') {
+    if (skipped) {
+      setPart(map, 'touchpad', 'skipped')
+      return map
+    }
+    const outcome = evaluateTouchpad(run.touchpad, run.transport, run.reportMode)
+    if (recorded && run.outcome !== null) {
+      const state = partStateForOutcome(run.outcome)
+      if (state) setPart(map, 'touchpad', state)
+    } else if (outcome === 'unavailable-bluetooth') {
+      setPart(map, 'touchpad', 'unavailable')
+    } else if (run.touchpad.seen) {
+      const isPass = outcome === 'pass'
+      setPart(map, 'touchpad', isPass ? 'pass' : 'active')
+    }
+    return map
+  }
+
+  if (run.stepId === 'gyro') {
+    const bodyParts: ControllerPartId[] = ['left-grip', 'right-grip']
+    if (skipped) {
+      for (const part of bodyParts) setPart(map, part, 'skipped')
+      return map
+    }
+    const outcome = evaluateGyro(run.gyro, run.transport, run.reportMode)
+    for (const part of bodyParts) {
+      if (recorded && run.outcome !== null) {
+        const state = partStateForOutcome(run.outcome)
+        if (state) setPart(map, part, state)
+      } else if (outcome === 'unavailable-bluetooth') {
+        setPart(map, part, 'unavailable')
+      } else if (run.gyro.motionAvailable) {
+        if (outcome === 'pass') setPart(map, part, 'pass')
+        else if (outcome === 'check') setPart(map, part, 'check')
+        else if (outcome === 'fail') setPart(map, part, 'fail')
+        else setPart(map, part, 'active')
+      }
+    }
+    return map
+  }
+
+  if (run.stepId === 'rumble') {
+    const parts: Array<['rumble-left' | 'rumble-right', ControllerPartId]> = [
+      ['rumble-left', 'left-grip'],
+      ['rumble-right', 'right-grip']
+    ]
+    for (const [effectId, partId] of parts) {
+      if (skipped) {
+        setPart(map, partId, 'skipped')
+        continue
+      }
+      if (recorded && run.outcome !== null) {
+        const state = partStateForOutcome(run.outcome)
+        if (state) setPart(map, partId, state)
+      } else if (run.output.sending === effectId) {
+        setPart(map, partId, 'active')
+      } else {
+        const confirm = run.output.confirmations[effectId]
+        if (confirm === 'yes') setPart(map, partId, 'pass')
+        else if (confirm === 'no') setPart(map, partId, 'fail')
+        else if (confirm === 'unsure') setPart(map, partId, 'check')
+      }
+    }
+    return map
+  }
+
+  if (run.stepId === 'lights') {
+    const part: ControllerPartId = 'lightbar'
+    if (skipped) {
+      setPart(map, part, 'skipped')
+      return map
+    }
+    if (recorded && run.outcome !== null) {
+      const state = partStateForOutcome(run.outcome)
+      if (state) setPart(map, part, state)
+    } else if (run.output.sending !== null) {
+      setPart(map, part, 'active')
+    } else {
+      const confirms = LIGHT_EFFECTS.map((effect) => run.output.confirmations[effect.id])
+      if (confirms.every((value) => value === 'yes')) setPart(map, part, 'pass')
+      else if (confirms.every((value) => value === 'no')) setPart(map, part, 'fail')
+      else if (confirms.some((value) => value === 'yes' || value === 'unsure' || value === 'no')) {
+        setPart(map, part, 'check')
+      }
+    }
+    return map
+  }
+
+  return map
+}
+
+export function buildGuidedLive(run: ActiveRun, phase: GuidedPhase): GuidedLiveView {
+  const base: GuidedLiveView = {
+    stepId: run.stepId,
+    phase,
+    interrupted: run.interrupted,
+    complete: run.complete,
+    transport: run.transport,
+    reportMode: run.reportMode
+  }
+
+  if (run.stepId === 'buttons') {
+    const checks = classifyButtonList(
+      run.transport,
+      run.reportMode,
+      run.pressedSeen,
+      run.releasedSeen
+    )
+    const required = requiredButtonKeys(run.transport, run.reportMode)
+    return {
+      ...base,
+      buttons: {
+        checks,
+        done: required.filter((key) => run.releasedSeen.has(key)).length,
+        required: required.length
+      }
+    }
+  }
+
+  if (run.stepId === 'stick-range') {
+    const directions = classifyStickRangeDirections(run.rangePeaks)
+    return {
+      ...base,
+      range: {
+        peaks: {
+          left: { ...run.rangePeaks.left },
+          right: { ...run.rangePeaks.right }
+        },
+        directions,
+        outcome: evaluateStickRange(run.rangePeaks)
+      }
+    }
+  }
+
+  if (run.stepId === 'stick-drift') {
+    const leftOutcome = classifyDriftMagnitude(run.driftMax.left)
+    const rightOutcome = classifyDriftMagnitude(run.driftMax.right)
+    return {
+      ...base,
+      drift: {
+        maxima: { ...run.driftMax },
+        elapsedMs: run.driftElapsedMs,
+        restarted: run.driftRestarted,
+        sampling: phase === 'running' && !run.interrupted,
+        leftOutcome,
+        rightOutcome,
+        outcome: evaluateStickDrift(run.driftMax)
+      }
+    }
+  }
+
+  if (run.stepId === 'triggers') {
+    const l2 = run.triggers.l2
+    const r2 = run.triggers.r2
+    return {
+      ...base,
+      triggers: {
+        l2: { peak: l2.peak, end: l2.end, armed: l2.armed, released: l2.released, outcome: classifyTrigger(l2) },
+        r2: { peak: r2.peak, end: r2.end, armed: r2.armed, released: r2.released, outcome: classifyTrigger(r2) },
+        outcome: evaluateTriggers(run.triggers)
+      }
+    }
+  }
+
+  if (run.stepId === 'touchpad') {
+    const { xSpan, ySpan } = spanOf(run.touchpad)
+    return {
+      ...base,
+      touchpad: {
+        seen: run.touchpad.seen,
+        twoFingers: run.touchpad.twoFingers,
+        xSpan,
+        ySpan,
+        outcome: evaluateTouchpad(run.touchpad, run.transport, run.reportMode)
+      }
+    }
+  }
+
+  if (run.stepId === 'gyro') {
+    const { pitchRange, rollRange } = gyroTiltRanges(run.gyro)
+    return {
+      ...base,
+      gyro: {
+        gyroPeak: { ...run.gyro.gyroPeak },
+        pitchRange,
+        rollRange,
+        motionAvailable: run.gyro.motionAvailable,
+        outcome: evaluateGyro(run.gyro, run.transport, run.reportMode)
+      }
+    }
+  }
+
+  if (run.stepId === 'rumble' || run.stepId === 'lights') {
+    const effects = effectDefinitions(run.stepId).map((effect) => ({
+      id: effect.id,
+      label: effect.label,
+      sent: effect.id in run.output.sent ? run.output.sent[effect.id] : undefined,
+      confirmation: run.output.confirmations[effect.id]
+    }))
+    return {
+      ...base,
+      outputs: {
+        stepId: run.stepId,
+        effects,
+        errorReason: run.output.errorReason,
+        restoreOk: run.output.restoreOk,
+        outcome: computeOutcome(run),
+        bluetoothNote: run.transport === 'bluetooth'
+      }
+    }
+  }
+
+  return {
+    ...base,
+    bluetooth: {
+      streaming: { ...run.bluetooth.streaming },
+      items: { ...run.bluetooth.items },
+      outcome: evaluateBluetoothCheck(run.bluetooth.items)
+    }
+  }
+}
+
+function spanOf(track: TouchpadTrack): { xSpan: number; ySpan: number } {
+  if (track.minX === null || track.maxX === null || track.minY === null || track.maxY === null) {
+    return { xSpan: 0, ySpan: 0 }
+  }
+  return { xSpan: track.maxX - track.minX, ySpan: track.maxY - track.minY }
+}
+
+export function samePartStates(a: PartStateMap, b: PartStateMap): boolean {
+  const same = (x: PartState | undefined, y: PartState | undefined): boolean =>
+    (x ?? 'idle') === (y ?? 'idle')
+  for (const key of Object.keys(a) as ControllerPartId[]) {
+    if (!same(a[key], b[key])) return false
+  }
+  for (const key of Object.keys(b) as ControllerPartId[]) {
+    if (!same(a[key], b[key])) return false
+  }
+  return true
+}
+
+export function snapshotMeasured(run: ActiveRun): TestMeasuredValues {
+  if (run.stepId === 'buttons') {
+    const required = requiredButtonKeys(run.transport, run.reportMode)
+    return {
+      required: required.length,
+      pressed: required.filter((key) => run.pressedSeen.has(key)).length,
+      released: required.filter((key) => run.releasedSeen.has(key)).length,
+      muteExcluded: isBluetoothLimited(run.transport, run.reportMode)
+    }
+  }
+  if (run.stepId === 'stick-range') {
+    const round = (value: number): number => Math.round(value * 1000) / 1000
+    return {
+      leftUp: round(run.rangePeaks.left.up),
+      leftDown: round(run.rangePeaks.left.down),
+      leftLeft: round(run.rangePeaks.left.left),
+      leftRight: round(run.rangePeaks.left.right),
+      rightUp: round(run.rangePeaks.right.up),
+      rightDown: round(run.rangePeaks.right.down),
+      rightLeft: round(run.rangePeaks.right.left),
+      rightRight: round(run.rangePeaks.right.right)
+    }
+  }
+  if (run.stepId === 'stick-drift') {
+    const round = (value: number): number => Math.round(value * 10000) / 10000
+    return {
+      leftMaxMagnitude: round(run.driftMax.left),
+      rightMaxMagnitude: round(run.driftMax.right),
+      sampledMs: Math.round(run.driftElapsedMs)
+    }
+  }
+  if (run.stepId === 'triggers') {
+    const round = (value: number): number => Math.round(value * 1000) / 1000
+    return {
+      l2Peak: round(run.triggers.l2.peak),
+      l2End: run.triggers.l2.end === null ? null : round(run.triggers.l2.end),
+      r2Peak: round(run.triggers.r2.peak),
+      r2End: run.triggers.r2.end === null ? null : round(run.triggers.r2.end)
+    }
+  }
+  if (run.stepId === 'touchpad') {
+    const round = (value: number): number => Math.round(value * 1000) / 1000
+    const { xSpan, ySpan } = spanOf(run.touchpad)
+    return {
+      xSpan: round(xSpan),
+      ySpan: round(ySpan),
+      twoFingersSeen: run.touchpad.twoFingers,
+      contactSeen: run.touchpad.seen
+    }
+  }
+  if (run.stepId === 'gyro') {
+    const round = (value: number): number => Math.round(value * 1000) / 1000
+    const { pitchRange, rollRange } = gyroTiltRanges(run.gyro)
+    return {
+      gyroXPeak: round(run.gyro.gyroPeak.x),
+      gyroYPeak: round(run.gyro.gyroPeak.y),
+      gyroZPeak: round(run.gyro.gyroPeak.z),
+      tiltPitchRange: round(pitchRange),
+      tiltRollRange: round(rollRange),
+      motionAvailable: run.gyro.motionAvailable
+    }
+  }
+  if (run.stepId === 'rumble' || run.stepId === 'lights') {
+    const measured: TestMeasuredValues = {
+      intensity: run.stepId === 'rumble' ? RUMBLE_TEST_INTENSITY : null,
+      results: null
+    }
+    for (const effect of effectDefinitions(run.stepId)) {
+      measured[`${effect.id}Confirm`] =
+        confirmationValue(run.output.confirmations[effect.id]) === null
+          ? null
+          : run.output.confirmations[effect.id] === 'yes'
+    }
+    measured.restoreOk = run.output.restoreOk
+    measured.error = run.output.errorReason !== null
+    return measured
+  }
+  // bluetooth-check
+  const measured: TestMeasuredValues = {
+    streamingButtons: run.bluetooth.streaming.buttons,
+    streamingTouchpad: run.bluetooth.streaming.touchpadSurface,
+    streamingMotion: run.bluetooth.streaming.motion
+  }
+  for (const item of BLUETOOTH_CHECK_ITEMS) {
+    measured[item.id] = Boolean(run.bluetooth.items[item.id])
+  }
+  return measured
+}
+
+/** Outcome for output steps: app failure (send refused) forces Fail regardless of confirms. */
+export function evaluateOutputRun(run: ActiveRun): TestOutcome {
+  if (run.stepId !== 'rumble' && run.stepId !== 'lights') return 'fail'
+  const effects = effectDefinitions(run.stepId)
+  const anyFailed = effects.some((effect) => run.output.sent[effect.id] === false)
+  if (anyFailed || run.output.errorReason !== null) return 'fail'
+  return evaluateOutputConfirmations(
+    effects.map((effect) => effect.id),
+    run.output.confirmations
+  )
+}
+
+export function computeOutcome(run: ActiveRun): TestOutcome {
+  let outcome: TestOutcome
+  if (run.stepId === 'buttons') {
+    outcome = evaluateButtons(run.transport, run.reportMode, run.pressedSeen, run.releasedSeen)
+  } else if (run.stepId === 'stick-range') {
+    outcome = evaluateStickRange(run.rangePeaks)
+  } else if (run.stepId === 'stick-drift') {
+    outcome = run.complete ? evaluateStickDrift(run.driftMax) : run.driftElapsedMs > 0 ? 'check' : 'fail'
+  } else if (run.stepId === 'triggers') {
+    outcome = evaluateTriggers(run.triggers)
+  } else if (run.stepId === 'touchpad') {
+    outcome = evaluateTouchpad(run.touchpad, run.transport, run.reportMode) ?? 'fail'
+  } else if (run.stepId === 'gyro') {
+    outcome = evaluateGyro(run.gyro, run.transport, run.reportMode) ?? 'fail'
+  } else if (run.stepId === 'rumble' || run.stepId === 'lights') {
+    outcome = evaluateOutputRun(run)
+  } else {
+    outcome = evaluateBluetoothCheck(run.bluetooth.items)
+  }
+  // An interrupted step can never be recorded as Pass.
+  if (run.interrupted && outcome === 'pass') return 'check'
+  return outcome
+}
+
+export function buildResult(run: ActiveRun, outcome: TestOutcome): TestStepResult {
+  if (run.stepId === 'rumble' || run.stepId === 'lights') {
+    const effects = effectDefinitions(run.stepId)
+    const anySendFailed = effects.some((effect) => run.output.sent[effect.id] === false)
+    const hardware: HardwareResultShape = anySendFailed
+      ? { evidence: 'user-confirmed', ok: null }
+      : {
+          evidence: 'user-confirmed',
+          ok:
+            outcome === 'pass' ? true : outcome === 'fail' ? false : null
+        }
+    const app: AppResultShape = {
+      ok: !anySendFailed && run.output.restoreOk !== false,
+      dataDelivered: null,
+      commandSent: !anySendFailed && run.output.errorReason === null,
+      restoreOk: run.output.restoreOk,
+      ...(run.output.errorReason ? { note: run.output.errorReason } : {}),
+      ...(run.interrupted ? { note: 'Interrupted' } : {})
+    }
+    return {
+      stepId: run.stepId,
+      ruleId: run.stepId,
+      outcome,
+      hardware,
+      app,
+      measured: snapshotMeasured(run),
+      transport: run.transport,
+      reportMode: run.reportMode,
+      interrupted: run.interrupted,
+      timestamp: Date.now()
+    }
+  }
+  if (run.stepId === 'bluetooth-check') {
+    const dataDelivered =
+      run.bluetooth.streaming.buttons ||
+      run.bluetooth.streaming.touchpadSurface ||
+      run.bluetooth.streaming.motion
+    const hardware: HardwareResultShape = {
+      evidence: 'user-confirmed',
+      ok: outcome === 'pass' ? true : outcome === 'fail' ? false : null
+    }
+    const app: AppResultShape = {
+      ok: dataDelivered,
+      dataDelivered,
+      commandSent: null,
+      restoreOk: null,
+      ...(run.interrupted ? { note: 'Interrupted' } : {})
+    }
+    return {
+      stepId: run.stepId,
+      ruleId: run.stepId,
+      outcome,
+      hardware,
+      app,
+      measured: snapshotMeasured(run),
+      transport: run.transport,
+      reportMode: run.reportMode,
+      interrupted: run.interrupted,
+      timestamp: Date.now()
+    }
+  }
+  const hardware: HardwareResultShape = {
+    evidence: 'measured',
+    ok: outcome === 'pass' ? true : outcome === 'fail' ? false : null
+  }
+  const dataDelivered = run.samples > 0
+  const app: AppResultShape = {
+    ok: dataDelivered,
+    dataDelivered,
+    commandSent: null,
+    restoreOk: null,
+    ...(run.interrupted ? { note: 'Interrupted' } : {})
+  }
+  return {
+    stepId: run.stepId,
+    ruleId: run.stepId,
+    outcome,
+    hardware,
+    app,
+    measured: snapshotMeasured(run),
+    transport: run.transport,
+    reportMode: run.reportMode,
+    interrupted: run.interrupted,
+    timestamp: Date.now()
+  }
+}
+
+type HardwareResultShape = TestStepResult['hardware']
+type AppResultShape = TestStepResult['app']
+
+/** Steps that are Bluetooth-limited in 0x01 mode. */
+export function isBluetoothUnavailableStep(stepId: MeasuredStepId): boolean {
+  return stepId === 'touchpad' || stepId === 'gyro'
+}
+
+export function isStepModeUnresolved(run: ActiveRun): boolean {
+  return isBluetoothUnavailableStep(run.stepId) && isReportModeUnresolved(run.transport, run.reportMode)
+}
+
+/** Pure step-completion check shared by the hook and tests. */
+export function isRunComplete(run: ActiveRun): boolean {
+  if (run.stepId === 'buttons') {
+    return areButtonsComplete(run.transport, run.reportMode, run.pressedSeen, run.releasedSeen)
+  }
+  if (run.stepId === 'stick-range') {
+    return classifyStickRangeDirections(run.rangePeaks).every((entry) => entry.outcome !== 'fail')
+  }
+  if (run.stepId === 'stick-drift') return run.complete
+  if (run.stepId === 'triggers') return triggersComplete(run.triggers)
+  return false
+}
+
+/** Trigger/range/touchpad updates that do not need the hook. */
+export function stepInputsChanged(
+  run: ActiveRun,
+  inputs: ControllerInputs,
+  nowMs = Date.now()
+): { changed: boolean; completed: boolean } {
+  if (run.stepId === 'buttons') {
+    let changed = false
+    const buttons = inputs.buttons
+    for (const def of BUTTON_DEFINITIONS) {
+      const pressed = Boolean(buttons[def.key])
+      if (pressed) {
+        if (!run.pressedSeen.has(def.key)) {
+          run.pressedSeen.add(def.key)
+          run.samples += 1
+          changed = true
+        }
+      } else if (run.pressedSeen.has(def.key) && !run.releasedSeen.has(def.key)) {
+        run.releasedSeen.add(def.key)
+        run.samples += 1
+        changed = true
+      }
+    }
+    return { changed, completed: isRunComplete(run) }
+  }
+  if (run.stepId === 'stick-range') {
+    run.samples += 1
+    const raw = inputs.rawSticks
+    updateStickPeaks(run.rangePeaks.left, raw.left)
+    updateStickPeaks(run.rangePeaks.right, raw.right)
+    const dirs = classifyStickRangeDirections(run.rangePeaks)
+    const sig = dirs.map((entry) => entry.outcome).join(',')
+    const sigChanged = sig !== run.rangeSig
+    if (sigChanged) run.rangeSig = sig
+    return { changed: sigChanged, completed: isRunComplete(run) }
+  }
+  if (run.stepId === 'triggers') {
+    run.samples += 1
+    const changed =
+      updateTriggerTrack(run.triggers.l2, inputs.triggers.l2, nowMs) ||
+      updateTriggerTrack(run.triggers.r2, inputs.triggers.r2, nowMs)
+    const sig = `${classifyTrigger(run.triggers.l2)},${classifyTrigger(run.triggers.r2)}`
+    const sigChanged = sig !== run.triggersSig
+    if (sigChanged) run.triggersSig = sig
+    return { changed: changed || sigChanged, completed: isRunComplete(run) }
+  }
+  if (run.stepId === 'touchpad') {
+    run.samples += 1
+    const wasSeen = run.touchpad.seen
+    const wasTwo = run.touchpad.twoFingers
+    updateTouchpadTrack(run.touchpad, inputs.touchpad.points)
+    return {
+      changed: wasSeen !== run.touchpad.seen || wasTwo !== run.touchpad.twoFingers,
+      completed: false
+    }
+  }
+  if (run.stepId === 'gyro') {
+    run.samples += 1
+    const changed = updateGyroTrack(run.gyro, inputs.motion)
+    const outcome = evaluateGyro(run.gyro, run.transport, run.reportMode)
+    const sig = `${outcome ?? 'pending'}`
+    const sigChanged = sig !== run.gyroSig
+    if (sigChanged) run.gyroSig = sig
+    return { changed: changed || sigChanged, completed: false }
+  }
+  if (run.stepId === 'bluetooth-check') {
+    // Observe which inputs are actually streaming during the check.
+    const before =
+      `${+run.bluetooth.streaming.buttons}${+run.bluetooth.streaming.touchpadSurface}${+run.bluetooth.streaming.motion}`
+    if (Object.values(inputs.buttons).some(Boolean)) run.bluetooth.streaming.buttons = true
+    if (inputs.touchpad.points.some((point) => point.active)) {
+      run.bluetooth.streaming.touchpadSurface = true
+    }
+    if (inputs.motion.available) run.bluetooth.streaming.motion = true
+    const after =
+      `${+run.bluetooth.streaming.buttons}${+run.bluetooth.streaming.touchpadSurface}${+run.bluetooth.streaming.motion}`
+    return { changed: before !== after, completed: false }
+  }
+  return { changed: false, completed: false }
+}
+
+export {
+  canRecordStep,
+  DRIFT_MOVE_TOLERANCE,
+  RUMBLE_EFFECTS,
+  LIGHT_EFFECTS,
+  effectDefinitions,
+  evaluateBluetoothCheck,
+  BLUETOOTH_CHECK_ITEMS
+}
+export { STICK_RANGE_THRESHOLDS, STICK_DRIFT_THRESHOLDS, TRIGGER_RANGE_THRESHOLDS, TOUCHPAD_SPAN_THRESHOLDS, GYRO_THRESHOLDS, TILT_RANGE_THRESHOLDS }
+export { BLUETOOTH_LIMITED_LABEL }
+export type { TestStepId }
+export type { StickPosition }
