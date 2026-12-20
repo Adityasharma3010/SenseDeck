@@ -6,7 +6,7 @@ gets built early.
 
 ---
 
-## Current status (Phase 1 + UI redesign; Phase 2 in progress)
+## Current status (Phases 1–3 done; UI redesign + PDF export; Phase 3.5 next)
 
 **Done**
 - Proof gate passed over USB and Bluetooth: Electron main loads node-hid and
@@ -167,10 +167,12 @@ gets built early.
   committed on `feat/cinematic-motion`; not pushed.
 - Phase 2 live inputs — done on `feat/cinematic-motion` and verified on USB
   hardware (all controls, 2D gyro tilt with Recenter, stick and gyro/accel
-  panels). Typecheck, production build and fake-snapshot renderer harness pass;
-  Bluetooth hardware check pending. Snapshot/parsing changes are additive and
-  isolated to `src/shared` + `src/main`; preload/IPC, sound, lightbar, battery,
-  connection, output and FPS tier logic untouched.
+  panels) and on Bluetooth hardware in full 0x31 report mode (buttons,
+  touchpad, motion, rumble, lightbar; see Phase 3 and Untested below).
+  Typecheck, production build and fake-snapshot renderer harness pass.
+  Snapshot/parsing changes are additive and isolated to `src/shared` +
+  `src/main`; preload/IPC, sound, lightbar, battery, connection, output and FPS
+  tier logic untouched.
   - Snapshot gains `inputs`: 17 buttons, L2/R2 pressure, left/right stick axes,
     two touch slots and `motion` (calibrated gyro/accel X/Y/Z plus orientation
     pitch/yaw/roll/tiltPitch/tiltRoll). Main quantises triggers 1/64, sticks
@@ -234,23 +236,62 @@ gets built early.
     motion; effects pause while hidden.
   - Renderer harness checked tilt, Recenter, blur/focus trigger clear, `No data`,
     reduced motion, disconnect and both viewports (1000×660 / 1200×780) with no
-    console errors. Hardware check pending.
+    console errors. USB and Bluetooth full 0x31 paths verified; remaining
+    unverified items are listed under Untested below.
+- Phase 3 Guided Full Test — done and verified on hardware; on
+  `feat/cinematic-motion` (committed; not pushed). Typecheck, production build,
+  mock/hook suites and source-review checks pass.
+  - Steps: Buttons, Stick range, Stick drift, Triggers, Touchpad, Gyro & tilt,
+    Rumble, Lights, Bluetooth check. Explicit threshold constants, visible in
+    the UI; nothing is auto-marked Pass. Part states stay memoised on the
+    X-ray controller.
+  - Verified on hardware: **USB** — all steps. **Bluetooth** — full 0x31
+    report mode, buttons, touchpad, motion, rumble, lightbar, and Bluetooth
+    check including disconnect/reconnect.
+  - Changes from the original Phase 3 sketch:
+    - Full-scan mode: ordered run over all steps; input steps auto-record when
+      complete (never after interruption); rumble, lightbar and Bluetooth check
+      wait for manual Record/Skip.
+    - Rumble and lightbar are manual panels (send, confirm, Record). Blind /
+      random output tests were built and then removed.
+    - Bluetooth check runs inside Scan instead of switching to Bay: live touch
+      dot panel, tilt/recenter readouts + Recenter button, observed
+      disconnect/reconnect check (auto-suggested but never auto-ticked), and
+      live fps/tier. A same-transport link drop/reconnect never interrupts or
+      aborts the step or full scan; a different transport still does.
+    - Summary debrief is a HUD sheet (not a modal) with overall Pass/Check/Fail
+      rating and per-step details. PDF export is a deliberate change to the
+      original Phase 3 scope: session results only, no persistence; main builds
+      and escapes the print HTML and renders a hidden JS-disabled window before
+      a save dialog.
+    - Scan page redesigned into mission rail, focus stage with HUD readouts, and
+      a mounted bottom controls bar containing the manual panels and Bluetooth
+      check controls.
+- Output service (`src/main/controller/output.ts`) — built beyond the Phase 3
+  UI:
+  - Rumble, lightbar and `stopAll` intents are used by the Scan manual panels.
+  - Trigger-effect intents for all 7 library modes (`off`, `feedback`,
+    `weapon`, `bow`, `galloping`, `vibration`, `machine`), per-trigger
+    `triggerReset` (`left` / `right` / `both`) and `stopAll` resetting both
+    triggers to Off are implemented, validated/clamped and exposed through
+    typed preload/IPC (`triggerSet`, `triggerReset`, `stopAll`). There is **no
+    UI yet** for trigger effects or trigger reset.
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
   screenshot-verified. Stage 2 was checked with harness screenshots/metrics
   (not hands-on by eye) at 1200×780; the dock blip and `pulsePart` were not
   screenshot-verified.
-- Phase 2 live input visuals and motion/tilt were checked on USB hardware and
-  with a fake-snapshot renderer harness and screenshots at 1200×780 and
-  1000×660 (tilt, Recenter, blur/focus trigger clear, `No data`, reduced
-  motion, disconnect, no console errors). USB check covered all controls,
-  2D gyro tilt with Recenter, and the stick and gyro/accel panels. Bluetooth
-  hardware check pending: every control individually over BT; Touchpad and Mute
-  over Bluetooth (report 0x01 omits them until feature report 0x05 switches to
-  full 0x31 reports); gyro/accel/orientation values, axes, update rate and
-  drift over BT; touch dots, stick markers and trigger visuals while tilted;
-  and 60 fps / tier 1 with stick circles, touch and tilt.
+- Phase 2/3 hardware coverage: USB verified for all Phase 2 controls, 2D gyro
+  tilt with Recenter, stick and gyro/accel panels, and all Phase 3 steps.
+  Bluetooth verified in full 0x31 report mode for buttons, touchpad, motion,
+  rumble, lightbar, and Bluetooth check with disconnect/reconnect. Still
+  unverified:
+  - BT output feel (rumble/lightbar feel over Bluetooth).
+  - Reset latency of trigger effects on a fast reconnect.
+  - Tier 0.6 drop after a USB/BT switch, if it still happens.
+  - Bluetooth limited 0x01 paths are not claimed as hardware-verified.
+  - Visual check of the generated PDF (printToPDF output) by opening the file.
 - Link/Power side panels: layout and the `No link` / `--` placeholders were
   checked at 1000×660 / 1200×780 / 1920×1080; live values are not yet checked
   on hardware or across USB/BT reconnects.
@@ -261,27 +302,42 @@ gets built early.
   practice.
 
 **Known issues**
-- **UI redesign in progress**: cinematic motion stages 1 and 2, the energy
-  blade plus sound, and Phase 2 live inputs (all controls, 2D gyro tilt with
-  Recenter, stick and gyro/accel panels) are done on USB; Bluetooth hardware
-  check pending. The FPS tier stayed 1 during the automated checks (confirm in
-  the dev pill during hands-on use).
+- **UI redesign**: cinematic motion stages 1 and 2, the energy blade plus
+  sound, Phase 2 live inputs and Phase 3 Guided Full Test are done; Phase 2/3
+  hardware coverage and remaining unverified items are listed under Untested.
 - Battery is 10% granularity; no history, tray or alerts yet.
 - Lightbar colour is inferred from battery state (the real colour is not
   readable); display only, never written to the controller.
 - Session colour cache is single-controller (Phase 1); Phase 9 must key it per
   controller when `DualsenseManager` lands.
 
+**Open issues**
+- Lightbar output is capped at 3000 ms with no hold option.
+- Tier governor behaviour after transport switches: a tier 0.6 drop after a
+  USB/BT switch may still happen (unverified).
+- Leftover unused CSS from the old Scan layout remains in `scan.css`
+  (e.g. old `.scan-btn`, `.bluetooth-check-panel`, `.touchpad-panel`,
+  `.gyro-panel` / `.output-effect` blocks) and can be pruned.
+- `guidedStepLogic.ts` is large and could be split (e.g. Bluetooth-check
+  state/observations, result/snapshot building, and full-scan helpers).
+
 **Next step**
-1. Phase 2 Bluetooth hardware check: every button/d-pad/L1/R1/L3/R3/create/
-   options/PS/mute, slow L2/R2 pulls, sticks, touchpad hold/trail over BT,
-   gyro/accel orientation and tilt, Recenter, disconnect clears everything,
-   and 60 fps / tier 1 in the dev pill with stick circles, touch and tilt.
-2. Hands-on eye check of cinematic motion stage 2 (`pulsePart`, hyperspace
-   page change and dock blip, idle layer) if still pending.
-3. Then Phase 3 — Guided Full Test.
-4. Then Phase 3.5 — Feel (manual rumble, adaptive trigger modes, live preview,
-   presets, safety stops; planned, not built).
+1. Phase 3.5 — Feel (proposed, not started): build the Feel UI once on the
+   existing output service, since the service-side trigger-effect intents are
+   already implemented.
+   - First step: add the Feel trigger-controls panel with L2/R2 mode + per-mode
+     fields, per-trigger Reset, and Stop all, calling the existing preload
+     `triggerSet` / `triggerReset` / `stopAll` channels. Proposed files: new
+     `src/renderer/src/features/feel/FeelPanel.tsx` (and `feel.css`), plus
+     `src/renderer/src/app/pages.ts` / `HangarShell.tsx` for panel/page
+     placement (decide whether to place it in Forge or Scan at phase start); no output-service
+     logic changes.
+   - Then: rumble pulse pattern, Feel presets (session-only until
+     electron-store lands in Phase 5), live-preview/safety UI, and hardware
+     tuning (BT output feel, trigger reset latency on fast reconnect).
+2. Hands-on eye check of remaining unverified items above (PDF layout, BT
+   output feel, fast-reconnect trigger reset, transport-switch tier drop) and
+   prune the leftover Scan CSS / split `guidedStepLogic.ts` if desired.
 
 **Decisions**
 - Custom title bar; idle trigger HUD in Phase 1; ring colour from battery, not
@@ -531,12 +587,14 @@ src/
     controller/
       service.ts             Dualsense lifecycle, event wiring
       snapshot.ts            raw controller → ControllerSnapshot (pure)
-      output.ts              single output service (Phase 3, reused by Phase 3.5 Feel)
+      output.ts              single output service (Phase 3 + trigger intents for Phase 3.5; no Feel UI yet)
+    report.ts                Scan summary PDF validation, HTML template, hidden-window print/save
   preload/
     index.ts                 contextBridge API
     index.d.ts               window.senseDeck types
   shared/
     controller.ts            DTOs + channel constants
+    report.ts                PDF export payload types + report:export-pdf channel
   renderer/
     index.html
     src/
@@ -811,13 +869,25 @@ beside it. Calibration-aware values straight from the library. No recording,
 no tests yet.
 *Check:* every control individually over USB and BT; 60 fps with stick circles.
 
-### Phase 3 — Guided Full Test
+### Phase 3 — Guided Full Test — done and verified
 Scan mode: an X-ray view of the controller marks each tested part pass or fail
-on the SVG's part ids as you go. Step-by-step flows: stick drift, stick range,
-every button, trigger range, touchpad, gyro, rumble, lights. Per-step
-Pass/Check/Skipped; summary report.
-Judgement thresholds are explicit constants, visible in the UI. Nothing is
-auto-marked Pass.
+on the SVG's part ids as you go. Step-by-step flows: Buttons, stick range, stick
+drift, triggers, touchpad, gyro, rumble, lights, and Bluetooth check. Per-step
+Pass/Check/Skipped; summary debrief. Judgement thresholds are explicit
+constants, visible in the UI. Nothing is auto-marked Pass.
+*As built:* full-scan mode with auto-record for input steps; manual rumble and
+lightbar panels (blind/random tests were built then removed); Bluetooth check
+inside Scan (dot panel, tilt/recenter, disconnect observation, fps/tier;
+survives same-transport link drops in single-step and full-scan); summary
+debrief HUD sheet + PDF export (deliberate scope change, session-only, no
+persistence); redesigned Scan layout (mission rail, focus stage, HUD readouts,
+mounted bottom controls bar).
+*Verified:* USB all steps; Bluetooth full 0x31 report mode, buttons, touchpad,
+motion, rumble, lightbar, and Bluetooth check with disconnect/reconnect.
+*Unverified:* BT output feel, trigger-effect reset latency on fast reconnect,
+transport-switch tier 0.6 drop if it still happens, BT limited 0x01 hardware
+paths, and opening the generated PDF. See Current status → Untested / Open
+issues.
 *Note:* rumble + lights make this the first phase that writes output reports,
 through the single output service in `src/main/controller/` that Phase 3.5
 reuses.
@@ -831,6 +901,22 @@ Phase 3 output path: **all output goes through one main-process service in
 renderer sends only typed high-level intents over preload/IPC (set rumble
 intensity, set trigger mode/params, stop all, preset save/load); it never sends
 raw report bytes or HID values. The service validates and clamps every value.
+
+**Already done (service side; no Feel UI yet):**
+- Single output service with validation/clamping and typed preload/IPC:
+  rumble, lightbar (duration cap + restore blue), `stopAll`.
+- Trigger effects for all 7 library modes (`off`, `feedback`, `weapon`, `bow`,
+  `galloping`, `vibration`, `machine`), per-trigger reset
+  (`left` / `right` / `both`), and `stopAll` resetting both triggers to Off.
+- Scan's manual rumble/lightbar panels use the rumble/lightbar/stopAll path;
+  they are Phase 3 Scan controls, not a Feel UI.
+
+**Remaining (Phase 3.5):** Feel UI/panel placement, trigger mode controls and
+per-mode fields, live preview wiring, rumble pulse pattern, presets
+(session-only until electron-store is installed in Phase 5), safety/Stop all
+UI, and hardware tuning (BT output feel, fast-reconnect trigger reset latency).
+The first step is the Feel trigger-controls panel; see Next step in Current
+status.
 
 - **Rumble:** heavy (low-frequency motor) and soft (high-frequency motor), each
   with an intensity slider (UI 0–100%, written as 0–1), plus a combined test
@@ -854,8 +940,9 @@ raw report bytes or HID values. The service validates and clamps every value.
     hardware feel check.
   - Sliders appear only for the active mode, using the fields above (start
     position, strength, end position, frequency where the effect supports it).
-  - Library modes `Bow`, `Galloping` and `Machine` exist but are not in the
-    dropdown unless you ask to add them.
+  - Library modes `Bow`, `Galloping` and `Machine` are already in the output
+    service; include them in the UI dropdown unless we decide to keep the
+    dropdown smaller at phase start.
 - **Live preview:** the existing snapshot/input pipeline is untouched. The
   on-screen L2/R2 pull visuals and button holds keep updating while any rumble
   or trigger effect is active.
