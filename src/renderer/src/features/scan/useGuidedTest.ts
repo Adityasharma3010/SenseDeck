@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
 import type { OutputApi, OutputResult } from '../../../../shared/output'
-import type { TestStepId, TestStepResult } from '../../../../shared/guidedTest'
+import type { TestOutcome, TestStepId, TestStepResult } from '../../../../shared/guidedTest'
 import {
   DRIFT_MOVE_TOLERANCE,
   STICK_DRIFT_SAMPLE_MS,
@@ -17,11 +17,16 @@ import {
   computeOutcome,
   createGuidedTestRun,
   evaluateBluetoothCheck,
+  FULL_SCAN_BANNER_MS,
+  fullScanSteps,
+  isAutoRecordStep,
   isBluetoothUnavailableStep,
+  isFullScanStepComplete,
   isOutputRecordable,
   samePartStates,
   stepInputsChanged,
   type ActiveRun,
+  type FullScanProgress,
   type GuidedLiveView,
   type GuidedPhase,
   type MeasuredStepId,
@@ -74,6 +79,16 @@ export interface GuidedTestApi {
   stopOutputNow(): void
   /** Bluetooth check: toggle one manual item. */
   toggleBluetoothItem(itemId: BluetoothCheckItemId): void
+  /** Full scan progress (null when not in a full scan). */
+  fullScan: FullScanProgress | null
+  /** Start the ordered full scan from the first step. */
+  startFullScan(): void
+  /** Hold before the next step (current step keeps running). */
+  pauseFullScan(): void
+  /** Resume a paused scan and start any held next step. */
+  resumeFullScan(): void
+  /** End the scan; recorded results are kept. */
+  stopFullScan(): void
 }
 
 function outputApi(): OutputApi | null {
@@ -114,6 +129,27 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
   const [activeStep, setActiveStep] = useState<MeasuredStepId | null>(null)
   const [live, setLive] = useState<GuidedLiveView | null>(null)
   const [partStates, setPartStates] = useState<PartStateMap>({})
+  const [fullScan, setFullScan] = useState<FullScanProgress | null>(null)
+
+  interface ScanState {
+    active: boolean
+    paused: boolean
+    steps: MeasuredStepId[]
+    index: number
+    waitingNext: boolean
+    banner: { stepId: MeasuredStepId; outcome: TestOutcome; auto: boolean } | null
+    done: boolean
+  }
+  const scanRef = useRef<ScanState>({
+    active: false,
+    paused: false,
+    steps: [],
+    index: 0,
+    waitingNext: false,
+    banner: null,
+    done: false
+  })
+  const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const setPhase = useCallback((next: GuidedPhase): void => {
     phaseRef.current = next
@@ -159,17 +195,163 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     })
   }, [clearRestoreTimer, commit])
 
+  const syncScan = useCallback((): void => {
+    const s = scanRef.current
+    if (!s.active && !s.done && s.banner === null) {
+      setFullScan(null)
+      return
+    }
+    setFullScan({
+      active: s.active,
+      paused: s.paused,
+      index: s.index,
+      total: s.steps.length,
+      banner: s.banner ? { ...s.banner } : null,
+      waitingNext: s.waitingNext,
+      done: s.done,
+      steps: [...s.steps]
+    })
+  }, [])
+
+  const clearScanTimer = useCallback((): void => {
+    if (scanTimerRef.current !== null) {
+      clearTimeout(scanTimerRef.current)
+      scanTimerRef.current = null
+    }
+  }, [])
+
+  /** Ends the scan state without touching the active step or results. */
+  const abortScan = useCallback((): void => {
+    const s = scanRef.current
+    if (!s.active && !s.done && s.banner === null) return
+    clearScanTimer()
+    s.active = false
+    s.paused = false
+    s.waitingNext = false
+    s.banner = null
+    s.done = false
+    syncScan()
+  }, [clearScanTimer, syncScan])
+
+  const beginStepInternal = useCallback(
+    (stepId: MeasuredStepId): boolean => {
+      const snap = latestSnapshotRef.current
+      if (!snap.connected || !snap.transport) return false
+      if (stepId === 'bluetooth-check' && snap.transport !== 'bluetooth') return false
+      // Any step change stops active output before the new run starts.
+      if (runRef.current) stopOutput()
+      runRef.current = createGuidedTestRun(stepId, snap.transport, snap.inputs.reportMode)
+      dirtyRef.current = false
+      setActiveStep(stepId)
+      setPhase('running')
+      clearStepResult(stepId)
+      commit(true)
+      return true
+    },
+    [clearStepResult, commit, setPhase, stopOutput]
+  )
+
+  const returnToIdle = useCallback((): void => {
+    const run = runRef.current
+    if (run && (run.stepId === 'rumble' || run.stepId === 'lights')) stopOutput()
+    runRef.current = null
+    dirtyRef.current = false
+    setActiveStep(null)
+    setPhase('idle')
+    setLive(null)
+    setPartStates((prev) => (Object.keys(prev).length === 0 ? prev : {}))
+  }, [setPhase, stopOutput])
+
+  const scanFinish = useCallback((): void => {
+    const s = scanRef.current
+    clearScanTimer()
+    s.active = false
+    s.paused = false
+    s.waitingNext = false
+    s.banner = null
+    s.done = true
+    returnToIdle()
+    syncScan()
+  }, [clearScanTimer, returnToIdle, syncScan])
+
+  const scanAdvance = useCallback((): void => {
+    const s = scanRef.current
+    if (!s.active) return
+    if (s.paused) {
+      s.waitingNext = true
+      syncScan()
+      return
+    }
+    const next = s.index + 1
+    if (next >= s.steps.length) {
+      scanFinish()
+      return
+    }
+    s.index = next
+    s.waitingNext = false
+    s.banner = null
+    syncScan()
+    if (!beginStepInternal(s.steps[next])) {
+      abortScan()
+    }
+  }, [abortScan, beginStepInternal, scanFinish, syncScan])
+
+  const scheduleScanAdvance = useCallback(
+    (stepId: MeasuredStepId, outcome: TestOutcome, auto: boolean): void => {
+      const s = scanRef.current
+      if (!s.active) return
+      clearScanTimer()
+      s.banner = { stepId, outcome, auto }
+      s.waitingNext = false
+      syncScan()
+      scanTimerRef.current = setTimeout(() => {
+        scanTimerRef.current = null
+        if (!scanRef.current.active) return
+        scanAdvance()
+      }, FULL_SCAN_BANNER_MS)
+    },
+    [clearScanTimer, scanAdvance, syncScan]
+  )
+
+  /** Auto-records a completed input step in full scan; never on interruption. */
+  const autoRecordRun = useCallback(
+    (run: ActiveRun): boolean => {
+      if (!scanRef.current.active) return false
+      if (!isAutoRecordStep(run.stepId) || run.interrupted) return false
+      if (!isFullScanStepComplete(run)) return false
+      const outcome = computeOutcome(run)
+      run.outcome = outcome
+      setStepResult(run.stepId, buildResult(run, outcome, { autoRecorded: true }))
+      setPhase('recorded')
+      commit(true)
+      scheduleScanAdvance(run.stepId, outcome, true)
+      return true
+    },
+    [commit, scheduleScanAdvance, setPhase]
+  )
+
+  const handleStepCompleted = useCallback(
+    (run: ActiveRun): void => {
+      run.complete = true
+      if (autoRecordRun(run)) return
+      setPhase('awaiting-user')
+      commit(true)
+    },
+    [autoRecordRun, commit, setPhase]
+  )
+
   const interruptActive = useCallback((): void => {
     const run = runRef.current
     if (!run || phaseRef.current === 'recorded' || run.interrupted) return
     run.interrupted = true
     run.output.sending = null
     run.output.sendingTarget = null
+    abortScan()
     if (phaseRef.current === 'running') {
       setPhase('awaiting-user')
     }
     commit(true)
-  }, [commit, setPhase])
+  }, [abortScan, commit, setPhase])
 
   // Drift sampling: spread-based (max - min radial within window) restart rule.
   const sampleDrift = useCallback(
@@ -233,15 +415,13 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
       run.samples += 1
       dirtyRef.current = true
       if (run.driftElapsedMs >= STICK_DRIFT_SAMPLE_MS) {
-        run.complete = true
         run.driftRestarted = false
-        setPhase('awaiting-user')
-        commit(true)
+        handleStepCompleted(run)
         return 'completed'
       }
       return 'sampling'
     },
-    [commit, setPhase]
+    [commit, handleStepCompleted]
   )
 
   // Per-snapshot measurement in refs; commits React state only on real changes.
@@ -272,6 +452,13 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
 
     // Bluetooth-limited steps: decide availability as soon as reportMode resolves.
     if (isBluetoothUnavailableStep(run.stepId) && reportModeChanged) {
+      if (
+        phaseRef.current === 'running' &&
+        scanRef.current.active &&
+        autoRecordRun(run)
+      ) {
+        return
+      }
       if (phaseRef.current === 'running') commit(true)
       else if (phaseRef.current === 'awaiting-user') commit(true)
       return
@@ -285,10 +472,18 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
       Date.now()
     )
     if (completed) {
-      run.complete = true
-      setPhase('awaiting-user')
-      commit(true)
-    } else if (reportModeChanged) {
+      handleStepCompleted(run)
+      return
+    }
+    if (
+      scanRef.current.active &&
+      isAutoRecordStep(run.stepId) &&
+      isFullScanStepComplete(run) &&
+      autoRecordRun(run)
+    ) {
+      return
+    }
+    if (reportModeChanged) {
       commit(true)
     } else if (changed) {
       if (run.stepId === 'triggers') {
@@ -301,7 +496,7 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     } else {
       dirtyRef.current = true
     }
-  }, [snapshot, commit, interruptActive, sampleDrift, setPhase, stopOutput])
+  }, [snapshot, autoRecordRun, commit, handleStepCompleted, interruptActive, sampleDrift, stopOutput])
 
   // 100 ms ticker while running: advances drift sampling and flushes throttled live values.
   useEffect(() => {
@@ -320,9 +515,7 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
           Date.now()
         )
         if (completed) {
-          run.complete = true
-          setPhase('awaiting-user')
-          commit(true)
+          handleStepCompleted(run)
         } else if (changed || dirtyRef.current) {
           commit(true)
         }
@@ -331,7 +524,7 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
       }
     }, LIVE_COMMIT_MS)
     return () => window.clearInterval(id)
-  }, [activeStep, phase, sampleDrift, commit, setPhase])
+  }, [activeStep, phase, sampleDrift, commit, handleStepCompleted])
 
   // Window blur or a hidden window interrupts output steps only and stops
   // output. Input steps are interrupted only by a link drop or transport change.
@@ -357,19 +550,11 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
 
   const startStep = useCallback(
     (stepId: MeasuredStepId): void => {
-      const snap = latestSnapshotRef.current
-      if (!snap.connected || !snap.transport) return
-      if (stepId === 'bluetooth-check' && snap.transport !== 'bluetooth') return
-      // Any step change stops active output before the new run starts.
-      if (runRef.current) stopOutput()
-      runRef.current = createGuidedTestRun(stepId, snap.transport, snap.inputs.reportMode)
-      dirtyRef.current = false
-      setActiveStep(stepId)
-      setPhase('running')
-      clearStepResult(stepId)
-      commit(true)
+      // Choosing a single step manually leaves full-scan mode.
+      abortScan()
+      beginStepInternal(stepId)
     },
-    [commit, setPhase, stopOutput]
+    [abortScan, beginStepInternal]
   )
 
   const recordStep = useCallback((): void => {
@@ -398,7 +583,8 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     setStepResult(run.stepId, buildResult(run, outcome))
     setPhase('recorded')
     commit(true)
-  }, [commit, setPhase, stopOutput])
+    if (scanRef.current.active) scheduleScanAdvance(run.stepId, outcome, false)
+  }, [commit, scheduleScanAdvance, setPhase, stopOutput])
 
   const skipStep = useCallback((): void => {
     const run = runRef.current
@@ -408,7 +594,8 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     setStepResult(run.stepId, buildResult(run, 'skipped'))
     setPhase('recorded')
     commit(true)
-  }, [commit, setPhase, stopOutput])
+    if (scanRef.current.active) scheduleScanAdvance(run.stepId, 'skipped', false)
+  }, [commit, scheduleScanAdvance, setPhase, stopOutput])
 
   const redoStep = useCallback((): void => {
     const run = runRef.current
@@ -418,6 +605,7 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
   }, [startStep, stopOutput])
 
   const closeStep = useCallback((): void => {
+    if (scanRef.current.active) abortScan()
     const run = runRef.current
     if (run && (run.stepId === 'rumble' || run.stepId === 'lights')) stopOutput()
     runRef.current = null
@@ -426,7 +614,7 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     setPhase('idle')
     setLive(null)
     setPartStates((prev) => (Object.keys(prev).length === 0 ? prev : {}))
-  }, [setPhase, stopOutput])
+  }, [abortScan, setPhase, stopOutput])
 
   const sendRumble = useCallback(
     (target: RumbleTarget, left: number, right: number, durationMs: number): void => {
@@ -589,6 +777,63 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     [commit]
   )
 
+  const startFullScan = useCallback((): void => {
+    const snap = latestSnapshotRef.current
+    if (!snap.connected || !snap.transport) return
+    if (runRef.current) {
+      if (runRef.current.stepId === 'rumble' || runRef.current.stepId === 'lights') stopOutput()
+      runRef.current = null
+    }
+    setLive(null)
+    setPartStates((prev) => (Object.keys(prev).length === 0 ? prev : {}))
+    const steps = fullScanSteps(snap.transport)
+    if (steps.length === 0) return
+    clearScanTimer()
+    scanRef.current = {
+      active: true,
+      paused: false,
+      steps,
+      index: 0,
+      waitingNext: false,
+      banner: null,
+      done: false
+    }
+    syncScan()
+    if (!beginStepInternal(steps[0])) abortScan()
+  }, [abortScan, beginStepInternal, clearScanTimer, stopOutput, syncScan])
+
+  const pauseFullScan = useCallback((): void => {
+    if (!scanRef.current.active) return
+    scanRef.current.paused = true
+    syncScan()
+  }, [syncScan])
+
+  const resumeFullScan = useCallback((): void => {
+    const s = scanRef.current
+    if (!s.active) return
+    s.paused = false
+    if (s.waitingNext) {
+      s.waitingNext = false
+      syncScan()
+      scanAdvance()
+      return
+    }
+    syncScan()
+  }, [scanAdvance, syncScan])
+
+  const stopFullScan = useCallback((): void => {
+    if (!scanRef.current.active) return
+    clearScanTimer()
+    const s = scanRef.current
+    s.active = false
+    s.paused = false
+    s.waitingNext = false
+    s.banner = null
+    s.done = false
+    returnToIdle()
+    syncScan()
+  }, [clearScanTimer, returnToIdle, syncScan])
+
   // Leaving the page: stop output, cancel a running step as interrupted only if
   // no recorded result exists yet (never overwrite an existing result), and
   // discard an unrecorded awaiting-user step.
@@ -610,10 +855,20 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
         setStepResultIfAbsent(run.stepId, buildResult(run, outcome))
       }
       clearRestoreTimer()
+      clearScanTimer()
+      scanRef.current = {
+        active: false,
+        paused: false,
+        steps: [],
+        index: 0,
+        waitingNext: false,
+        banner: null,
+        done: false
+      }
       runRef.current = null
       phaseRef.current = 'idle'
     }
-  }, [stopOutput, clearRestoreTimer])
+  }, [stopOutput, clearRestoreTimer, clearScanTimer])
 
   return {
     phase,
@@ -632,7 +887,12 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     setLightCheck,
     restoreBlue,
     stopOutputNow,
-    toggleBluetoothItem
+    toggleBluetoothItem,
+    fullScan,
+    startFullScan,
+    pauseFullScan,
+    resumeFullScan,
+    stopFullScan
   }
 }
 

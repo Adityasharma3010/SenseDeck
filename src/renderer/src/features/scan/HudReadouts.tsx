@@ -158,6 +158,9 @@ export const HudReadouts = memo(function HudReadouts({ live }: { live: GuidedLiv
                   )
                 : 0
 
+  const rumble = live.outputs?.rumble
+  const light = live.outputs?.light
+
   return (
     <div className="hud-overlay" aria-live="polite">
       <div className="step-progress hud-progress" aria-hidden="true">
@@ -363,6 +366,66 @@ export const HudReadouts = memo(function HudReadouts({ live }: { live: GuidedLiv
                     ? 'No motion data delivered'
                     : `Outcome: ${outcomeText(live.gyro.outcome)}`}
             </p>
+          </div>
+        </>
+      )}
+
+      {live.stepId === 'rumble' && rumble && (
+        <>
+          <div className="hud-slot" data-slot="bl">
+            <div className="drift-value">
+              <span>Left motor</span>
+              <strong>{rumble.last ? `${Math.round(rumble.last.left * 100)}%` : '—'}</strong>
+              <em>sent {rumble.leftSends}</em>
+            </div>
+          </div>
+          <div className="hud-slot" data-slot="br">
+            <div className="drift-value">
+              <span>Right motor</span>
+              <strong>{rumble.last ? `${Math.round(rumble.last.right * 100)}%` : '—'}</strong>
+              <em>sent {rumble.rightSends}</em>
+            </div>
+          </div>
+          <div className="hud-slot" data-slot="tc">
+            <div className="drift-value">
+              <span>Last sent</span>
+              <strong>
+                {rumble.last
+                  ? `L ${Math.round(rumble.last.left * 100)}% · R ${Math.round(rumble.last.right * 100)}%`
+                  : '—'}
+              </strong>
+              <em>{rumble.last ? `${rumble.last.durationMs} ms` : 'no send yet'}</em>
+            </div>
+          </div>
+          <div className="hud-slot" data-slot="bc">
+            <p className="drift-note">Send count: {rumble.sendCount}</p>
+          </div>
+        </>
+      )}
+
+      {live.stepId === 'lights' && light && (
+        <>
+          <div className="hud-slot" data-slot="tc">
+            <div className="drift-value">
+              <span>Last colour</span>
+              <strong>
+                {light.last ? `rgb(${light.last.r}, ${light.last.g}, ${light.last.b})` : '—'}
+              </strong>
+              <em>{light.last ? `${light.last.durationMs} ms` : 'no send yet'}</em>
+            </div>
+          </div>
+          <div className="hud-slot" data-slot="tr">
+            <div className="drift-value">
+              <span>Restore to blue</span>
+              <strong>
+                {live.outputs?.restoreOk === null
+                  ? 'pending'
+                  : live.outputs?.restoreOk
+                    ? 'sent'
+                    : 'failed'}
+              </strong>
+              <em>send count {light.sendCount}</em>
+            </div>
           </div>
         </>
       )}

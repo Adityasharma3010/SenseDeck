@@ -67,12 +67,20 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const toggleInfo = useCallback(() => setInfoOpen((value) => !value), [])
   const closeSummary = useCallback(() => setShowSummary(false), [])
 
+  // Auto-open the debrief when the full scan finishes.
+  useEffect(() => {
+    if (test.fullScan?.done) setShowSummary(true)
+  }, [test.fullScan?.done])
+
   return (
     <div className="scan-page">
       <header className="scan-head">
         <div className="scan-title">
           <p className="hud-label">Hangar / Scan</p>
           <h1>Guided Full Test</h1>
+          <p className="scan-system-line" data-online={snapshot.connected ? 'true' : 'false'}>
+            SYSTEM DIAGNOSTIC — {snapshot.connected ? 'UNIT ONLINE' : 'UNIT OFFLINE'}
+          </p>
         </div>
 
         <div className="scan-link" aria-live="polite">
@@ -106,12 +114,19 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
           connected={snapshot.connected}
           transport={transport}
           onSelect={test.startStep}
+          scanProgress={test.fullScan}
         />
         <FocusStage
           snapshot={snapshot}
           partStates={test.partStates}
           graphicHostRef={scanHostRef}
           live={test.live}
+          results={test.results}
+          phase={test.phase}
+          activeStep={test.activeStep}
+          onSelect={test.startStep}
+          onStartFullScan={test.startFullScan}
+          fullScan={test.fullScan}
         />
       </div>
 
@@ -133,6 +148,11 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
         onSkip={test.skipStep}
         onRedo={test.redoStep}
         onClose={test.closeStep}
+        onSummary={() => setShowSummary((value) => !value)}
+        fullScan={test.fullScan}
+        onPauseScan={test.pauseFullScan}
+        onResumeScan={test.resumeFullScan}
+        onStopScan={test.stopFullScan}
       />
 
       {showSummary && <SummarySheet results={test.results} onClose={closeSummary} />}

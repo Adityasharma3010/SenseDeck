@@ -116,6 +116,43 @@ function sideOk(value: boolean | null): string {
   return value ? 'OK' : 'Problem'
 }
 
+type OverallRating = 'pass' | 'check' | 'fail'
+
+/** Presentation-only debrief rating: any Fail = Fail; any Check/interrupted/missing = Check; all Pass = Pass. */
+export function overallRating(
+  results: Partial<Record<TestStepId, TestStepResult>>
+): { rating: OverallRating; label: string; detail: string } {
+  const recorded = TEST_STEP_IDS.filter((id) => results[id])
+  const missing = TEST_STEP_IDS.length - recorded.length
+  const outcomes = recorded.map((id) => results[id] as TestStepResult)
+  const anyFail = outcomes.some((result) => result.outcome === 'fail')
+  const anyCheck = outcomes.some(
+    (result) =>
+      result.outcome === 'check' ||
+      result.outcome === 'skipped' ||
+      result.outcome === 'unavailable-bluetooth' ||
+      result.interrupted
+  )
+  const allPass = recorded.length > 0 && outcomes.every((result) => result.outcome === 'pass' && !result.interrupted)
+  let rating: OverallRating
+  let label: string
+  if (anyFail) {
+    rating = 'fail'
+    label = 'Fail'
+  } else if (allPass && missing === 0) {
+    rating = 'pass'
+    label = 'Pass'
+  } else {
+    rating = 'check'
+    label = 'Check'
+  }
+  const detail =
+    recorded.length === 0
+      ? 'No steps recorded'
+      : `${recorded.length} of ${TEST_STEP_IDS.length} steps recorded${missing > 0 ? ` · ${missing} not run` : ''}${anyCheck ? ' · check/interrupted present' : ''}${anyFail ? ' · fail present' : ''}`
+  return { rating, label, detail }
+}
+
 export function SummarySheet({
   results,
   onClose
@@ -124,13 +161,19 @@ export function SummarySheet({
   onClose: () => void
 }) {
   const recorded = TEST_STEP_IDS.filter((id) => results[id])
+  const overall = overallRating(results)
 
   return (
-    <section className="summary-sheet" aria-label="Test summary">
+    <section className="summary-sheet" aria-label="Test summary" data-rating={overall.rating}>
       <header className="summary-head">
         <div>
-          <p className="hud-label">Guided Full Test</p>
+          <p className="hud-label">Guided Full Test · Debrief</p>
           <h2>Summary report</h2>
+        </div>
+        <div className="summary-rating" data-rating={overall.rating}>
+          <span className="hud-label">Overall rating</span>
+          <strong className="summary-rating-value">{overall.label}</strong>
+          <span className="summary-rating-detail">{overall.detail}</span>
         </div>
         <button type="button" className="scan-action scan-action--small" onClick={onClose}>
           Close sheet

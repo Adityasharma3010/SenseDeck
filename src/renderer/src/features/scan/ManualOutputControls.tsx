@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef } from 'react'
 import type { TestStepResult, TestOutcome } from '../../../../shared/guidedTest'
-import type { GuidedLiveView } from './guidedStepLogic'
+import type { FullScanProgress, GuidedLiveView } from './guidedStepLogic'
 import { LIGHTBAR_MAX_MS, RUMBLE_MAX_MS } from '../../../../shared/output'
 import { BLUETOOTH_CHECK_ITEMS, type BluetoothCheckItemId } from './bluetoothCheck'
 import {
@@ -45,6 +45,11 @@ export const ManualOutputControls = memo(function ManualOutputControls({
   onSkip,
   onRedo,
   onClose,
+  onSummary,
+  fullScan,
+  onPauseScan,
+  onResumeScan,
+  onStopScan,
   showBluetoothChecklist = true
 }: {
   live: GuidedLiveView | null
@@ -64,51 +69,109 @@ export const ManualOutputControls = memo(function ManualOutputControls({
   onSkip: () => void
   onRedo: () => void
   onClose: () => void
+  onSummary: () => void
+  fullScan?: FullScanProgress | null
+  onPauseScan?: () => void
+  onResumeScan?: () => void
+  onStopScan?: () => void
   /** Bluetooth check: show the manual checklist (default shown). */
   showBluetoothChecklist?: boolean
 }) {
   const stepId = live?.stepId ?? null
   const phase = live?.phase ?? 'idle'
+  if (!live) {
+    return (
+      <section className="manual-controls is-idle" aria-label="Test controls">
+        <div className="manual-controls-actions">
+          <div className="scan-actions">
+            <button type="button" className="scan-action scan-action--small" onClick={onSummary}>
+              Summary
+            </button>
+            <button
+              type="button"
+              className="scan-action scan-action--small"
+              data-selected={infoOpen ? 'true' : 'false'}
+              onClick={onToggleInfo}
+            >
+              Info
+            </button>
+          </div>
+          {infoOpen && (
+            <p className="drift-note">Select a system to scan to see its rules.</p>
+          )}
+        </div>
+      </section>
+    )
+  }
   return (
     <section className="manual-controls" aria-label="Test controls">
-      {live && stepId === 'rumble' && live.outputs && (
-        <RumblePanel
-          live={live}
-          onSend={onSendRumble}
-          onCheck={onSetRumbleCheck}
-          onStop={onStopOutput}
-        />
-      )}
-      {live && stepId === 'lights' && live.outputs && (
-        <LightsPanel
-          live={live}
-          onSend={onSendLightbar}
-          onCheck={onSetLightCheck}
-          onRestoreBlue={onRestoreBlue}
-        />
-      )}
-      {live && stepId === 'bluetooth-check' && live.bluetooth && (
-        <div className="check-list">
-          {showBluetoothChecklist &&
-            BLUETOOTH_CHECK_ITEMS.map((item) => {
-              const checked = Boolean(live.bluetooth!.items[item.id])
-              return (
-                <label key={item.id} className="check-item" data-checked={checked}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={live.phase === 'recorded'}
-                    onChange={() => onToggleBluetooth(item.id)}
-                  />
-                  <span>{item.label}</span>
-                </label>
-              )
-            })}
+      <div className="manual-groups">
+        {live && stepId === 'rumble' && live.outputs && (
+          <RumblePanel
+            live={live}
+            onSend={onSendRumble}
+            onCheck={onSetRumbleCheck}
+            onStop={onStopOutput}
+          />
+        )}
+        {live && stepId === 'lights' && live.outputs && (
+          <LightsPanel
+            live={live}
+            onSend={onSendLightbar}
+            onCheck={onSetLightCheck}
+            onRestoreBlue={onRestoreBlue}
+          />
+        )}
+        {live && stepId === 'bluetooth-check' && live.bluetooth && (
+          <div className="manual-group manual-group--checks">
+            <span className="manual-group-label">Checks</span>
+            <div className="check-list">
+              {showBluetoothChecklist &&
+                BLUETOOTH_CHECK_ITEMS.map((item) => {
+                  const checked = Boolean(live.bluetooth!.items[item.id])
+                  return (
+                    <label key={item.id} className="check-item" data-checked={checked}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={live.phase === 'recorded'}
+                        onChange={() => onToggleBluetooth(item.id)}
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  )
+                })}
+            </div>
+          </div>
+        )}
+      </div>
+      {live && infoOpen && (
+        <div className="rules-drawer">
+          <RulesInfo live={live} open={infoOpen} />
         </div>
       )}
-      {live && infoOpen && <RulesInfo live={live} open={infoOpen} />}
       <div className="manual-controls-actions">
         <div className="scan-actions">
+          {fullScan && fullScan.active && (
+            <>
+              {fullScan.paused ? (
+                <button
+                  type="button"
+                  className="scan-action scan-action--primary"
+                  onClick={onResumeScan}
+                >
+                  Resume
+                </button>
+              ) : (
+                <button type="button" className="scan-action" onClick={onPauseScan}>
+                  Pause
+                </button>
+              )}
+              <button type="button" className="scan-action" onClick={onStopScan}>
+                Stop scan
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="scan-action scan-action--primary"
@@ -150,6 +213,9 @@ export const ManualOutputControls = memo(function ManualOutputControls({
             Info
           </button>
         </div>
+        {fullScan && fullScan.paused && (
+          <p className="scan-paused-note">Full scan paused — Resume to continue</p>
+        )}
         {live && recordedResult && phase === 'recorded' && (
           <p className="scan-recorded">
             Recorded:{' '}
@@ -227,6 +293,8 @@ function RumblePanel({
           Output over Bluetooth is slower and hardware-unverified. Not a failure.
         </p>
       )}
+      <div className="manual-group manual-group--controls">
+      <span className="manual-group-label">Controls</span>
       <div className="manual-row">
         <label className="manual-slider">
           <span>Left motor</span>
@@ -280,7 +348,6 @@ function RumblePanel({
             ))}
           </select>
         </label>
-        <span className="manual-count">Sends: {rumble.sendCount}</span>
       </div>
       <div className="confirm-row">
         <button
@@ -319,15 +386,9 @@ function RumblePanel({
       {outputs.errorReason && (
         <span className="output-error">Send failed: {outputs.errorReason}</span>
       )}
-      {rumble.last && (
-        <p className="drift-note">
-          Last sent: L {Math.round(rumble.last.left * 100)}% · R {Math.round(rumble.last.right * 100)}% ·{' '}
-          {rumble.last.durationMs} ms
-        </p>
-      )}
-      <p className="drift-note">
-        Sent L: {rumble.leftSends} · R: {rumble.rightSends}
-      </p>
+      </div>
+      <div className="manual-group manual-group--checks">
+      <span className="manual-group-label">Checks</span>
       <div className="manual-checks">
         {(['left', 'right'] as const).map((side) => (
           <div key={side} className="manual-check-row">
@@ -362,6 +423,7 @@ function RumblePanel({
             </button>
           </div>
         ))}
+      </div>
       </div>
     </div>
   )
@@ -421,6 +483,8 @@ function LightsPanel({
           Output over Bluetooth is slower and hardware-unverified. Not a failure.
         </p>
       )}
+      <div className="manual-group manual-group--controls">
+      <span className="manual-group-label">Controls</span>
       <div className="manual-row">
         <span ref={swatchRef} className="manual-swatch" style={{ background: 'rgb(255, 0, 0)' }} />
         <label className="manual-field">
@@ -519,16 +583,13 @@ function LightsPanel({
         >
           Restore blue
         </button>
-        <span className="manual-count">Sends: {light.sendCount}</span>
       </div>
       {outputs.errorReason && (
         <span className="output-error">Send failed: {outputs.errorReason}</span>
       )}
-      {light.last && (
-        <p className="drift-note">
-          Last sent: rgb({light.last.r}, {light.last.g}, {light.last.b}) · {light.last.durationMs} ms
-        </p>
-      )}
+      </div>
+      <div className="manual-group manual-group--checks">
+      <span className="manual-group-label">Checks</span>
       <div className="manual-checks">
         <div className="manual-check-row">
           <label className="check-item">
@@ -570,6 +631,7 @@ function LightsPanel({
             Not restored
           </button>
         </div>
+      </div>
       </div>
     </div>
   )

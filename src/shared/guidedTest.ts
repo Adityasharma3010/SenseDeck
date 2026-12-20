@@ -79,6 +79,8 @@ export interface TestStepResult {
   interrupted: boolean
   /** Epoch ms when the result was recorded. */
   timestamp: number
+  /** True when full-scan mode recorded this input step automatically. */
+  autoRecorded?: boolean
 }
 
 /**

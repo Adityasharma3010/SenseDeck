@@ -98,6 +98,53 @@ export const MEASURED_STEP_IDS: readonly MeasuredStepId[] = [
 
 export type OutputStepId = 'rumble' | 'lights'
 
+/* ---------- full-scan mode ---------- */
+
+/** Order used by "Begin full scan". bluetooth-check only on a Bluetooth run. */
+export const FULL_SCAN_ORDER: readonly MeasuredStepId[] = [
+  'buttons',
+  'stick-range',
+  'stick-drift',
+  'triggers',
+  'touchpad',
+  'gyro',
+  'rumble',
+  'lights',
+  'bluetooth-check'
+]
+
+export function fullScanSteps(transport: Transport): MeasuredStepId[] {
+  return FULL_SCAN_ORDER.filter((id) => id !== 'bluetooth-check' || transport === 'bluetooth')
+}
+
+/** Input steps auto-record in full scan; outputs and the BT check wait for the user. */
+export function isAutoRecordStep(stepId: MeasuredStepId): boolean {
+  return stepId !== 'rumble' && stepId !== 'lights' && stepId !== 'bluetooth-check'
+}
+
+/** Banner hold before the next full-scan step. */
+export const FULL_SCAN_BANNER_MS = 1500
+
+export interface FullScanBanner {
+  stepId: MeasuredStepId
+  outcome: TestOutcome
+  auto: boolean
+}
+
+export interface FullScanProgress {
+  active: boolean
+  paused: boolean
+  /** Zero-based index of the current step. */
+  index: number
+  total: number
+  banner: FullScanBanner | null
+  /** Paused after a step finished: waiting for Resume before the next step. */
+  waitingNext: boolean
+  steps: MeasuredStepId[]
+  /** True once the last step finished; the debrief opens and the scan resets. */
+  done: boolean
+}
+
 /** Manual control panel state for rumble and lightbar steps. */
 export interface OutputRunState {
   /** In-flight send kind, if any. */
@@ -910,7 +957,12 @@ export function computeOutcome(run: ActiveRun): TestOutcome {
   return outcome
 }
 
-export function buildResult(run: ActiveRun, outcome: TestOutcome): TestStepResult {
+export function buildResult(
+  run: ActiveRun,
+  outcome: TestOutcome,
+  options?: { autoRecorded?: boolean }
+): TestStepResult {
+  const autoFlag = options?.autoRecorded === true ? { autoRecorded: true } : {}
   if (run.stepId === 'rumble' || run.stepId === 'lights') {
     const anySendFailed = run.output.errorReason !== null
     const hardware: HardwareResultShape = anySendFailed
@@ -938,7 +990,8 @@ export function buildResult(run: ActiveRun, outcome: TestOutcome): TestStepResul
       transport: run.transport,
       reportMode: run.reportMode,
       interrupted: run.interrupted,
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      ...autoFlag
     }
   }
   if (run.stepId === 'bluetooth-check') {
@@ -967,7 +1020,8 @@ export function buildResult(run: ActiveRun, outcome: TestOutcome): TestStepResul
       transport: run.transport,
       reportMode: run.reportMode,
       interrupted: run.interrupted,
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      ...autoFlag
     }
   }
   const hardware: HardwareResultShape = {
@@ -992,7 +1046,8 @@ export function buildResult(run: ActiveRun, outcome: TestOutcome): TestStepResul
     transport: run.transport,
     reportMode: run.reportMode,
     interrupted: run.interrupted,
-    timestamp: Date.now()
+    timestamp: Date.now(),
+    ...autoFlag
   }
 }
 
@@ -1006,6 +1061,26 @@ export function isBluetoothUnavailableStep(stepId: MeasuredStepId): boolean {
 
 export function isStepModeUnresolved(run: ActiveRun): boolean {
   return isBluetoothUnavailableStep(run.stepId) && isReportModeUnresolved(run.transport, run.reportMode)
+}
+
+/**
+ * Full-scan completion for an input step. Interrupted steps never count.
+ * touchpad/gyro complete on Pass (or auto-unavailable on BT limited); their
+ * report-mode-unknown state never decides.
+ */
+export function isFullScanStepComplete(run: ActiveRun): boolean {
+  if (run.interrupted || !isAutoRecordStep(run.stepId)) return false
+  if (run.stepId === 'touchpad') {
+    if (isReportModeUnresolved(run.transport, run.reportMode)) return false
+    const outcome = evaluateTouchpad(run.touchpad, run.transport, run.reportMode)
+    return outcome === 'pass' || outcome === 'unavailable-bluetooth'
+  }
+  if (run.stepId === 'gyro') {
+    if (isReportModeUnresolved(run.transport, run.reportMode)) return false
+    const outcome = evaluateGyro(run.gyro, run.transport, run.reportMode)
+    return outcome === 'pass' || outcome === 'unavailable-bluetooth'
+  }
+  return run.complete
 }
 
 /** Pure step-completion check shared by the hook and tests. */

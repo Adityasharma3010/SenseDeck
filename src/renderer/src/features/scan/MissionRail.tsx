@@ -5,22 +5,10 @@ import {
   type TestStepResult
 } from '../../../../shared/guidedTest'
 import type { Transport } from '../../../../shared/controller'
-import type { GuidedPhase, MeasuredStepId } from './guidedStepLogic'
+import type { FullScanProgress, GuidedPhase, MeasuredStepId } from './guidedStepLogic'
 import { STEP_COPY } from './RulesInfo'
 
-const STEP_ICONS: Record<TestStepId, string> = {
-  buttons: '⊞',
-  'stick-range': '✥',
-  'stick-drift': '◎',
-  triggers: '⇕',
-  touchpad: '▭',
-  gyro: '↻',
-  rumble: '≋',
-  lights: '☼',
-  'bluetooth-check': '⌁'
-}
-
-const STATE_GLYPH: Record<string, string> = {
+export const STATE_GLYPH: Record<string, string> = {
   idle: '○',
   active: '◆',
   pass: '✓',
@@ -29,7 +17,7 @@ const STATE_GLYPH: Record<string, string> = {
   skipped: '–'
 }
 
-function stepRailState(
+export function stepRailState(
   id: TestStepId,
   activeStep: MeasuredStepId | null,
   phase: GuidedPhase,
@@ -45,13 +33,29 @@ function stepRailState(
   return 'idle'
 }
 
+export function isStepDisabled(
+  id: TestStepId,
+  activeStep: MeasuredStepId | null,
+  phase: GuidedPhase,
+  connected: boolean,
+  transport: Transport | null
+): boolean {
+  const canStart = connected && phase === 'idle'
+  return (
+    (!canStart && activeStep !== id) ||
+    !connected ||
+    (id === 'bluetooth-check' && transport !== 'bluetooth')
+  )
+}
+
 export const MissionRail = memo(function MissionRail({
   activeStep,
   phase,
   results,
   connected,
   transport,
-  onSelect
+  onSelect,
+  scanProgress
 }: {
   activeStep: MeasuredStepId | null
   phase: GuidedPhase
@@ -59,19 +63,22 @@ export const MissionRail = memo(function MissionRail({
   connected: boolean
   transport: Transport | null
   onSelect: (stepId: MeasuredStepId) => void
+  scanProgress?: { index: number; total: number; paused: boolean; active: boolean } | null
 }) {
-  const canStart = connected && phase === 'idle'
   return (
     <aside className="scan-rail mission-rail" aria-label="Test steps">
+      {scanProgress && (scanProgress.active || scanProgress.paused) && (
+        <p className="rail-progress" data-paused={scanProgress.paused ? 'true' : 'false'}>
+          Step {Math.min(scanProgress.index + 1, scanProgress.total)} of {scanProgress.total}
+          {scanProgress.paused ? ' · Paused' : ''}
+        </p>
+      )}
       <ol className="scan-steps">
         {TEST_STEP_IDS.map((id, index) => {
           const result = results[id]
           const state = stepRailState(id, activeStep, phase, result)
           const title = STEP_COPY[id].title
-          const disabled =
-            (!canStart && activeStep !== id) ||
-            !connected ||
-            (id === 'bluetooth-check' && transport !== 'bluetooth')
+          const disabled = isStepDisabled(id, activeStep, phase, connected, transport)
           return (
             <li key={id} className="scan-step" data-state={state}>
               <button
@@ -83,9 +90,7 @@ export const MissionRail = memo(function MissionRail({
                 onClick={() => onSelect(id)}
               >
                 <span className="scan-step-id">{String(index + 1).padStart(2, '0')}</span>
-                <span className="scan-step-icon" aria-hidden="true">
-                  {STEP_ICONS[id]}
-                </span>
+                <span className="scan-step-name">{title}</span>
                 <span className="scan-step-glyph" aria-hidden="true">
                   {STATE_GLYPH[state] ?? '○'}
                 </span>
