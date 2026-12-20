@@ -144,12 +144,6 @@ export const ManualOutputControls = memo(function ManualOutputControls({
             </div>
           </div>
         )}
-      </div>
-      {live && infoOpen && (
-        <div className="rules-drawer">
-          <RulesInfo live={live} open={infoOpen} />
-        </div>
-      )}
       <div className="manual-controls-actions">
         <div className="scan-actions">
           {fullScan && fullScan.active && (
@@ -226,6 +220,12 @@ export const ManualOutputControls = memo(function ManualOutputControls({
           </p>
         )}
       </div>
+      </div>
+      {live && infoOpen && (
+        <div className="rules-drawer">
+          <RulesInfo live={live} open={infoOpen} />
+        </div>
+      )}
     </section>
   )
 })
@@ -483,8 +483,10 @@ function LightsPanel({
           Output over Bluetooth is slower and hardware-unverified. Not a failure.
         </p>
       )}
-      <div className="manual-group manual-group--controls">
+      <div className="manual-group manual-group--controls light-controls">
       <span className="manual-group-label">Controls</span>
+      <div className="light-controls-body">
+      <div className="light-controls-main">
       <div className="manual-row">
         <span ref={swatchRef} className="manual-swatch" style={{ background: 'rgb(255, 0, 0)' }} />
         <label className="manual-field">
@@ -550,6 +552,8 @@ function LightsPanel({
           />
         </label>
       ))}
+      </div>
+      <div className="light-controls-side">
       <div className="preset-swatches">
         {LIGHT_PRESETS.map((preset) => (
           <button
@@ -587,6 +591,8 @@ function LightsPanel({
       {outputs.errorReason && (
         <span className="output-error">Send failed: {outputs.errorReason}</span>
       )}
+      </div>
+      </div>
       </div>
       <div className="manual-group manual-group--checks">
       <span className="manual-group-label">Checks</span>
