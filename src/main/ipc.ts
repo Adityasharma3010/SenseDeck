@@ -1,7 +1,9 @@
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { CONTROLLER_CHANNELS } from '../shared/controller'
 import { OUTPUT_CHANNELS } from '../shared/output'
+import { REPORT_CHANNELS } from '../shared/report'
 import type { ControllerService } from './controller/service'
+import { exportReportPdf } from './report'
 
 export function registerControllerIpc(service: ControllerService): void {
   const output = service.getOutputService()
@@ -20,4 +22,7 @@ export function registerControllerIpc(service: ControllerService): void {
     output.handleTriggerReset(payload)
   )
   ipcMain.handle(OUTPUT_CHANNELS.stopAll, () => output.stopAll())
+  ipcMain.handle(REPORT_CHANNELS.exportPdf, (event, payload: unknown) =>
+    exportReportPdf(payload, BrowserWindow.fromWebContents(event.sender))
+  )
 }

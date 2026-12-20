@@ -848,6 +848,23 @@
   border-bottom: 1px solid var(--scan-cyan-line);
 }
 
+.summary-head-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.summary-export-note {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.summary-export-note[data-state='ok'] { color: var(--ok); }
+.summary-export-note[data-state='error'] { color: var(--danger); }
+
 .summary-head .hud-label {
   margin: 0 0 2px;
 }

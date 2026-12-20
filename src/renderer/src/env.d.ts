@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import type { ControllerApi } from '../../shared/controller'
 import type { OutputApi } from '../../shared/output'
+import type { ReportApi } from '../../shared/report'
 
 declare module '*.svg?raw' {
   const content: string
@@ -12,6 +13,7 @@ declare global {
     senseDeck: {
       controller: ControllerApi
       output: OutputApi
+      report: ReportApi
     }
   }
 }

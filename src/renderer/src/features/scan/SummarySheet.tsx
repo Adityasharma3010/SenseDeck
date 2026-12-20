@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import packageJson from '../../../../../package.json'
 import {
   GYRO_THRESHOLDS,
   STICK_DRIFT_THRESHOLDS,
@@ -13,6 +15,11 @@ import { TEST_STEP_IDS } from '../../../../shared/guidedTest'
 import { LIGHTBAR_MAX_MS, RUMBLE_MAX_MS } from '../../../../shared/output'
 import { BLUETOOTH_CHECK_ITEMS } from './bluetoothCheck'
 import { DRIFT_MOVE_TOLERANCE, STICK_DRIFT_SAMPLE_MS } from './measurements'
+import type {
+  ReportExportPayload,
+  ReportMeasuredEntry,
+  ReportStepPayload
+} from '../../../../shared/report'
 
 const STEP_TITLES: Record<TestStepId, string> = {
   buttons: 'Buttons',
@@ -54,6 +61,71 @@ function ruleText(stepId: TestStepId): string {
       return `Pass when all ${BLUETOOTH_CHECK_ITEMS.length} manual checks are ticked; Check if some not; Skipped if skipped`
     case 'buttons':
       return 'Every required control seen pressed then released (mute excluded in BT limited 0x01)'
+  }
+}
+
+function thresholdsText(stepId: TestStepId): string {
+  switch (stepId) {
+    case 'buttons':
+      return 'Every required control pressed then released; mute excluded in Bluetooth limited 0x01'
+    case 'stick-range':
+      return `Pass ≥ ${STICK_RANGE_THRESHOLDS.pass.minAxis.toFixed(2)} · Check ≥ ${STICK_RANGE_THRESHOLDS.check.minAxis.toFixed(2)} in each of 8 directions`
+    case 'stick-drift':
+      return `Pass ≤ ${STICK_DRIFT_THRESHOLDS.pass.maxMagnitude.toFixed(2)} · Check ≤ ${STICK_DRIFT_THRESHOLDS.check.maxMagnitude.toFixed(2)} radial max over ${STICK_DRIFT_SAMPLE_MS / 1000} s · restart spread > ${DRIFT_MOVE_TOLERANCE.toFixed(2)}`
+    case 'triggers':
+      return `Pass peak ≥ ${TRIGGER_RANGE_THRESHOLDS.pass.peakMin.toFixed(2)} & end ≤ ${TRIGGER_RANGE_THRESHOLDS.pass.endMax.toFixed(2)} · Check peak ≥ ${TRIGGER_RANGE_THRESHOLDS.check.peakMin.toFixed(2)} & end ≤ ${TRIGGER_RANGE_THRESHOLDS.check.endMax.toFixed(2)}`
+    case 'touchpad':
+      return `Pass X span ≥ ${TOUCHPAD_SPAN_THRESHOLDS.pass.xSpanMin.toFixed(2)} & Y span ≥ ${TOUCHPAD_SPAN_THRESHOLDS.pass.ySpanMin.toFixed(2)} · Check contact seen`
+    case 'gyro':
+      return `Pass every axis ≥ ${GYRO_THRESHOLDS.pass.axisPeakMin.toFixed(2)} & both tilt ranges ≥ ${TILT_RANGE_THRESHOLDS.pass.rangeMin.toFixed(2)} rad · Check every axis ≥ ${GYRO_THRESHOLDS.check.axisPeakMin.toFixed(2)} & both tilts ≥ ${TILT_RANGE_THRESHOLDS.check.rangeMin.toFixed(2)} rad`
+    case 'rumble':
+      return `Pass both motors felt · Check one or unsure · Fail neither felt or send failed · max ${RUMBLE_MAX_MS} ms`
+    case 'lights':
+      return `Pass colour matched and restored blue · Check one or unsure · Fail neither or send failed · max ${LIGHTBAR_MAX_MS} ms`
+    case 'bluetooth-check':
+      return `Pass all ${BLUETOOTH_CHECK_ITEMS.length} manual checks ticked · Check partial · Skipped if skipped`
+  }
+}
+
+/** Builds the plain data payload for main; no HTML, path or controller identifier. */
+export function buildReportPayload(
+  results: Partial<Record<TestStepId, TestStepResult>>
+): ReportExportPayload {
+  const overall = overallRating(results)
+  const reportResults: ReportStepPayload[] = []
+  for (const id of TEST_STEP_IDS) {
+    const result = results[id]
+    if (!result) continue
+    const measured: ReportMeasuredEntry[] = measuredRows(result).map(([label, value]) => ({
+      label,
+      value
+    }))
+    reportResults.push({
+      stepId: id,
+      outcome: result.outcome,
+      rule: ruleText(id),
+      thresholds: thresholdsText(id),
+      measured,
+      hardware: { evidence: result.hardware.evidence, ok: result.hardware.ok },
+      app: {
+        ok: result.app.ok,
+        dataDelivered: result.app.dataDelivered,
+        commandSent: result.app.commandSent,
+        restoreOk: result.app.restoreOk,
+        note: result.app.note ?? ''
+      },
+      transport: result.transport,
+      reportMode: result.reportMode,
+      interrupted: result.interrupted,
+      autoRecorded: result.autoRecorded === true,
+      timestamp: result.timestamp
+    })
+  }
+  return {
+    results: reportResults,
+    overall: { rating: overall.rating, label: overall.label, detail: overall.detail },
+    appVersion: packageJson.version,
+    date: new Date().toISOString()
   }
 }
 
@@ -162,6 +234,31 @@ export function SummarySheet({
 }) {
   const recorded = TEST_STEP_IDS.filter((id) => results[id])
   const overall = overallRating(results)
+  const [exporting, setExporting] = useState(false)
+  const [exportNote, setExportNote] = useState<{
+    text: string
+    state: 'ok' | 'neutral' | 'error'
+  } | null>(null)
+
+  const handleExport = async (): Promise<void> => {
+    if (exporting) return
+    setExporting(true)
+    setExportNote(null)
+    try {
+      const result = await window.senseDeck.report.exportPdf(buildReportPayload(results))
+      if (result.ok) {
+        setExportNote({ text: 'PDF saved.', state: 'ok' })
+      } else if (result.reason === 'cancelled') {
+        setExportNote({ text: 'Export cancelled.', state: 'neutral' })
+      } else {
+        setExportNote({ text: `Export failed (${result.reason ?? 'error'}).`, state: 'error' })
+      }
+    } catch {
+      setExportNote({ text: 'Export failed (error).', state: 'error' })
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <section className="summary-sheet" aria-label="Test summary" data-rating={overall.rating}>
@@ -175,10 +272,27 @@ export function SummarySheet({
           <strong className="summary-rating-value">{overall.label}</strong>
           <span className="summary-rating-detail">{overall.detail}</span>
         </div>
-        <button type="button" className="scan-action scan-action--small" onClick={onClose}>
-          Close sheet
-        </button>
+        <div className="summary-head-actions">
+          <button
+            type="button"
+            className="scan-action scan-action--primary scan-action--small"
+            disabled={exporting}
+            onClick={() => {
+              void handleExport()
+            }}
+          >
+            {exporting ? 'Exporting...' : 'Export PDF'}
+          </button>
+          <button type="button" className="scan-action scan-action--small" onClick={onClose}>
+            Close sheet
+          </button>
+        </div>
       </header>
+      {exportNote && (
+        <p className="summary-export-note" data-state={exportNote.state} role="status">
+          {exportNote.text}
+        </p>
+      )}
 
       {recorded.length === 0 ? (
         <p className="summary-empty">No results recorded yet.</p>

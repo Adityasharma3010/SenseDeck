@@ -5,6 +5,7 @@ import {
   type ControllerSnapshot
 } from '../shared/controller'
 import { OUTPUT_CHANNELS, type OutputApi } from '../shared/output'
+import { REPORT_CHANNELS, type ReportApi } from '../shared/report'
 
 const controller: ControllerApi = {
   getState: () => ipcRenderer.invoke(CONTROLLER_CHANNELS.getState),
@@ -27,4 +28,8 @@ const output: OutputApi = {
   stopAll: () => ipcRenderer.invoke(OUTPUT_CHANNELS.stopAll)
 }
 
-contextBridge.exposeInMainWorld('senseDeck', { controller, output })
+const report: ReportApi = {
+  exportPdf: (payload) => ipcRenderer.invoke(REPORT_CHANNELS.exportPdf, payload)
+}
+
+contextBridge.exposeInMainWorld('senseDeck', { controller, output, report })
