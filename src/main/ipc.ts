@@ -13,5 +13,11 @@ export function registerControllerIpc(service: ControllerService): void {
   ipcMain.handle(OUTPUT_CHANNELS.lightbar, (_event, payload: unknown) =>
     output.handleLightbar(payload)
   )
+  ipcMain.handle(OUTPUT_CHANNELS.triggerSet, (_event, payload: unknown) =>
+    output.handleTriggerSet(payload)
+  )
+  ipcMain.handle(OUTPUT_CHANNELS.triggerReset, (_event, payload: unknown) =>
+    output.handleTriggerReset(payload)
+  )
   ipcMain.handle(OUTPUT_CHANNELS.stopAll, () => output.stopAll())
 }

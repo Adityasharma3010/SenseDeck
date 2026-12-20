@@ -1,12 +1,21 @@
-import type { Dualsense } from 'dualsense-ts'
+import { TriggerEffect, type Dualsense, type TriggerFeedbackConfig } from 'dualsense-ts'
 import {
   INTENSITY_RANGE,
   LIGHTBAR_MAX_MS,
   RGB_RANGE,
   RUMBLE_MAX_MS,
+  TRIGGER_FREQUENCY_RANGE,
+  TRIGGER_PERIOD_RANGE,
+  TRIGGER_UNIT_RANGE,
   type LightbarParams,
   type OutputResult,
-  type RumbleParams
+  type RumbleParams,
+  type TriggerEffectMode,
+  type TriggerEffectParams,
+  type TriggerResetParams,
+  type TriggerResetSide,
+  type TriggerSetParams,
+  type TriggerSide
 } from '../../shared/output'
 
 /** Default blue restored when a lightbar intent ends or any stop runs. */
@@ -14,6 +23,31 @@ const DEFAULT_LIGHTBAR = { r: 0, g: 0, b: 255 } as const
 
 const RUMBLE_KEYS = ['left', 'right', 'durationMs'] as const
 const LIGHTBAR_KEYS = ['r', 'g', 'b', 'durationMs'] as const
+const TRIGGER_RESET_KEYS = ['side'] as const
+
+/** Exact key set per trigger effect mode (side included). */
+const TRIGGER_EFFECT_KEYS: Record<TriggerEffectMode, readonly string[]> = {
+  off: ['side', 'effect'],
+  feedback: ['side', 'effect', 'position', 'strength'],
+  weapon: ['side', 'effect', 'start', 'end', 'strength'],
+  bow: ['side', 'effect', 'start', 'end', 'strength', 'snapForce'],
+  galloping: ['side', 'effect', 'start', 'end', 'firstFoot', 'secondFoot', 'frequency'],
+  vibration: ['side', 'effect', 'position', 'amplitude', 'frequency'],
+  machine: ['side', 'effect', 'start', 'end', 'amplitudeA', 'amplitudeB', 'frequency', 'period']
+}
+
+const TRIGGER_SIDES: readonly TriggerSide[] = ['left', 'right']
+const TRIGGER_RESET_SIDES: readonly TriggerResetSide[] = ['left', 'right', 'both']
+
+/** Zone steps used to keep end/secondFoot after their start by clamping. */
+const TRIGGER_END_STEP = 1 / 9
+const TRIGGER_BOW_STEP = 1 / 8
+const TRIGGER_FOOT_STEP = 1 / 7
+
+interface TriggerState {
+  left: TriggerSetParams | null
+  right: TriggerSetParams | null
+}
 
 export interface OutputLink {
   getController(): Dualsense | null
@@ -73,6 +107,196 @@ function parseLightbar(payload: unknown): LightbarParams | null {
   }
 }
 
+function clampUnit(value: number): number {
+  return clamp(value, TRIGGER_UNIT_RANGE.min, TRIGGER_UNIT_RANGE.max)
+}
+
+function clampFrequency(value: number): number {
+  return Math.round(clamp(value, TRIGGER_FREQUENCY_RANGE.min, TRIGGER_FREQUENCY_RANGE.max))
+}
+
+function clampPeriod(value: number): number {
+  return Math.round(clamp(value, TRIGGER_PERIOD_RANGE.min, TRIGGER_PERIOD_RANGE.max))
+}
+
+/** Keeps `end` strictly after `start` by clamping both into 0..1. */
+function clampAfter(startRaw: number, endRaw: number, step: number): [number, number] {
+  const start = clampUnit(Math.min(startRaw, 1 - step))
+  const end = clampUnit(Math.max(endRaw, start + step))
+  return [start, end]
+}
+
+function readUnit(record: Record<string, unknown>, key: string): number | null {
+  const value = readFiniteNumber(record[key])
+  return value === null ? null : clampUnit(value)
+}
+
+function readHz(record: Record<string, unknown>, key: string): number | null {
+  const value = readFiniteNumber(record[key])
+  return value === null ? null : clampFrequency(value)
+}
+
+function readTenths(record: Record<string, unknown>, key: string): number | null {
+  const value = readFiniteNumber(record[key])
+  return value === null ? null : clampPeriod(value)
+}
+
+/** Validates, clamps and narrows a trigger-effect intent. Null = invalid-intent. */
+function parseTriggerSet(payload: unknown): TriggerSetParams | null {
+  if (!isRecord(payload)) return null
+  const side = payload.side
+  const effect = payload.effect
+  if (side !== 'left' && side !== 'right') return null
+  if (typeof effect !== 'string' || !(effect in TRIGGER_EFFECT_KEYS)) return null
+  const mode = effect as TriggerEffectMode
+  if (!hasExactKeys(payload, TRIGGER_EFFECT_KEYS[mode])) return null
+
+  switch (mode) {
+    case 'off':
+      return { side, effect: 'off' }
+    case 'feedback': {
+      const position = readUnit(payload, 'position')
+      const strength = readUnit(payload, 'strength')
+      if (position === null || strength === null) return null
+      return { side, effect: 'feedback', position, strength }
+    }
+    case 'weapon': {
+      const startRaw = readUnit(payload, 'start')
+      const endRaw = readUnit(payload, 'end')
+      const strength = readUnit(payload, 'strength')
+      if (startRaw === null || endRaw === null || strength === null) return null
+      const [start, end] = clampAfter(startRaw, endRaw, TRIGGER_END_STEP)
+      return { side, effect: 'weapon', start, end, strength }
+    }
+    case 'bow': {
+      const startRaw = readUnit(payload, 'start')
+      const endRaw = readUnit(payload, 'end')
+      const strength = readUnit(payload, 'strength')
+      const snapForce = readUnit(payload, 'snapForce')
+      if (startRaw === null || endRaw === null || strength === null || snapForce === null) {
+        return null
+      }
+      const [start, end] = clampAfter(startRaw, endRaw, TRIGGER_BOW_STEP)
+      return { side, effect: 'bow', start, end, strength, snapForce }
+    }
+    case 'galloping': {
+      const startRaw = readUnit(payload, 'start')
+      const endRaw = readUnit(payload, 'end')
+      const firstRaw = readUnit(payload, 'firstFoot')
+      const secondRaw = readUnit(payload, 'secondFoot')
+      const frequency = readHz(payload, 'frequency')
+      if (
+        startRaw === null ||
+        endRaw === null ||
+        firstRaw === null ||
+        secondRaw === null ||
+        frequency === null
+      ) {
+        return null
+      }
+      const [start, end] = clampAfter(startRaw, endRaw, TRIGGER_END_STEP)
+      const [firstFoot, secondFoot] = clampAfter(firstRaw, secondRaw, TRIGGER_FOOT_STEP)
+      return { side, effect: 'galloping', start, end, firstFoot, secondFoot, frequency }
+    }
+    case 'vibration': {
+      const position = readUnit(payload, 'position')
+      const amplitude = readUnit(payload, 'amplitude')
+      const frequency = readHz(payload, 'frequency')
+      if (position === null || amplitude === null || frequency === null) return null
+      return { side, effect: 'vibration', position, amplitude, frequency }
+    }
+    case 'machine': {
+      const startRaw = readUnit(payload, 'start')
+      const endRaw = readUnit(payload, 'end')
+      const amplitudeA = readUnit(payload, 'amplitudeA')
+      const amplitudeB = readUnit(payload, 'amplitudeB')
+      const frequency = readHz(payload, 'frequency')
+      const period = readTenths(payload, 'period')
+      if (
+        startRaw === null ||
+        endRaw === null ||
+        amplitudeA === null ||
+        amplitudeB === null ||
+        frequency === null ||
+        period === null
+      ) {
+        return null
+      }
+      const [start, end] = clampAfter(startRaw, endRaw, TRIGGER_END_STEP)
+      return {
+        side,
+        effect: 'machine',
+        start,
+        end,
+        amplitudeA,
+        amplitudeB,
+        frequency,
+        period
+      }
+    }
+  }
+}
+
+function parseTriggerReset(payload: unknown): TriggerResetParams | null {
+  if (!isRecord(payload) || !hasExactKeys(payload, TRIGGER_RESET_KEYS)) return null
+  const side = payload.side
+  if (typeof side !== 'string' || !TRIGGER_RESET_SIDES.includes(side as TriggerResetSide)) {
+    return null
+  }
+  return { side: side as TriggerResetSide }
+}
+
+/** Translates a validated trigger intent into the library's TriggerEffect config. */
+function toLibraryTriggerEffect(params: TriggerEffectParams): TriggerFeedbackConfig {
+  switch (params.effect) {
+    case 'off':
+      return { effect: TriggerEffect.Off }
+    case 'feedback':
+      return { effect: TriggerEffect.Feedback, position: params.position, strength: params.strength }
+    case 'weapon':
+      return {
+        effect: TriggerEffect.Weapon,
+        start: params.start,
+        end: params.end,
+        strength: params.strength
+      }
+    case 'bow':
+      return {
+        effect: TriggerEffect.Bow,
+        start: params.start,
+        end: params.end,
+        strength: params.strength,
+        snapForce: params.snapForce
+      }
+    case 'galloping':
+      return {
+        effect: TriggerEffect.Galloping,
+        start: params.start,
+        end: params.end,
+        firstFoot: params.firstFoot,
+        secondFoot: params.secondFoot,
+        frequency: params.frequency
+      }
+    case 'vibration':
+      return {
+        effect: TriggerEffect.Vibration,
+        position: params.position,
+        amplitude: params.amplitude,
+        frequency: params.frequency
+      }
+    case 'machine':
+      return {
+        effect: TriggerEffect.Machine,
+        start: params.start,
+        end: params.end,
+        amplitudeA: params.amplitudeA,
+        amplitudeB: params.amplitudeB,
+        frequency: params.frequency,
+        period: params.period
+      }
+  }
+}
+
 /**
  * The single owner of Dualsense output calls. Renderer intents are validated,
  * clamped, tied to a timer, and cleared on every stop path.
@@ -80,6 +304,7 @@ function parseLightbar(payload: unknown): LightbarParams | null {
 export class ControllerOutputService {
   private rumbleState: RumbleParams | null = null
   private lightbarState: { r: number; g: number; b: number } | null = null
+  private triggerState: TriggerState = { left: null, right: null }
   private rumbleTimer: ReturnType<typeof setTimeout> | null = null
   private lightbarTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -137,15 +362,64 @@ export class ControllerOutputService {
   }
 
   /**
-   * Safety stop: clear timers and reset desired output to zero/blue. Safe when
-   * disconnected and safe to call repeatedly; library calls are only state
-   * resets when no link exists, so nothing is written to an absent device.
+   * Validates, clamps and applies an adaptive trigger effect on one side.
+   * Effects persist until a reset, stopAll, disconnect, blur/hide or quit.
+   */
+  handleTriggerSet(payload: unknown): OutputResult {
+    const params = parseTriggerSet(payload)
+    if (!params) return { ok: false, reason: 'invalid-intent' }
+
+    const controller = this.liveController()
+    if (!controller) return { ok: false, reason: 'not-connected' }
+
+    try {
+      const feedback =
+        params.side === 'left'
+          ? controller.left.trigger.feedback
+          : controller.right.trigger.feedback
+      feedback.set(toLibraryTriggerEffect(params))
+    } catch (error) {
+      console.error('[output] trigger effect failed', error)
+      this.resetTriggerSide(controller, params.side)
+      return { ok: false, reason: 'error' }
+    }
+
+    this.triggerState = { ...this.triggerState, [params.side]: params }
+    return { ok: true }
+  }
+
+  /**
+   * Per-trigger reset to Off. Allowed while the link is down so the library's
+   * desired state is cleared and a reconnect cannot replay the effect.
+   */
+  handleTriggerReset(payload: unknown): OutputResult {
+    const params = parseTriggerReset(payload)
+    if (!params) return { ok: false, reason: 'invalid-intent' }
+
+    const controller = this.link.getController()
+    if (!controller) return { ok: false, reason: 'not-connected' }
+
+    let ok = true
+    const sides: TriggerSide[] = params.side === 'both' ? [...TRIGGER_SIDES] : [params.side]
+    for (const side of sides) {
+      ok = this.resetTriggerSide(controller, side) && ok
+      this.triggerState = { ...this.triggerState, [side]: null }
+    }
+    return ok ? { ok: true } : { ok: false, reason: 'error' }
+  }
+
+  /**
+   * Safety stop: clear timers, zero rumble, restore blue and reset both
+   * triggers to Off. Safe when disconnected and safe to call repeatedly; the
+   * library reset still runs on a disconnected handle so its reconnect
+   * auto-restore can only re-push Off.
    */
   stopAll(): OutputResult {
     this.clearRumbleTimer()
     this.clearLightbarTimer()
     this.rumbleState = null
     this.lightbarState = null
+    this.triggerState = { left: null, right: null }
 
     const controller = this.link.getController()
     if (!controller) return { ok: true }
@@ -155,7 +429,15 @@ export class ControllerOutputService {
     ok = this.tryCall('rumble zero', () => controller.right.rumble(0)) && ok
     ok = this.tryCall('releaseRumble', () => controller.hid.releaseRumble()) && ok
     ok = this.tryCall('lightbar restore', () => controller.lightbar.set(DEFAULT_LIGHTBAR)) && ok
+    ok = this.tryCall('trigger reset', () => controller.resetTriggerFeedback()) && ok
     return ok ? { ok: true } : { ok: false, reason: 'error' }
+  }
+
+  private resetTriggerSide(controller: Dualsense, side: TriggerSide): boolean {
+    return this.tryCall('trigger reset', () => {
+      if (side === 'left') controller.left.trigger.feedback.reset()
+      else controller.right.trigger.feedback.reset()
+    })
   }
 
   private liveController(): Dualsense | null {
