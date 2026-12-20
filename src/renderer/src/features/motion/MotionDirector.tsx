@@ -25,6 +25,9 @@ export function MotionDirector({ snapshot }: { snapshot: ControllerSnapshot }) {
     previousConnected.current = snapshot.connected
     if (wasConnected === snapshot.connected) return
 
+    // Connect/disconnect burst frames must never count toward the tier drop.
+    fx.warmupLink()
+
     // Launch with the controller already connected: no ignite sound.
     let silent = false
     if (!launchHandled.current) {

@@ -173,6 +173,7 @@ const TOUCH_TRAIL_MIN_DIST = 1.5
 // Resuming from hidden/minimised only needs a short settle window.
 const LAUNCH_WARMUP_MS = 4000
 const RESUME_WARMUP_MS = 1000
+const LINK_WARMUP_MS = 1500
 const LOW_FPS = 45
 const LOW_HOLD_SECONDS = 1.5
 const HIGH_FPS = 58
@@ -256,7 +257,7 @@ export class EffectsLayer {
 
   private launchedAt = 0
   private resumedAt = 0
-  private resumeKind: 'launch' | 'resume' = 'launch'
+  private resumeKind: 'launch' | 'resume' | 'connect' = 'launch'
   private activity = 'fx'
   private warmupUntil = 0
   private emaFrameMs = 1000 / 60
@@ -303,6 +304,15 @@ export class EffectsLayer {
   /** Labels the next tier-change log with what kicked the effects off. */
   markActivity(activity: string): void {
     this.activity = activity
+  }
+
+  /**
+   * Skips the connect/disconnect burst frames (~1.5 s) so they never count
+   * toward the low-FPS hold. Same pattern as launch/resume warmup.
+   */
+  warmupLink(): void {
+    if (this.paused) return
+    this.beginWarmup('connect', performance.now())
   }
 
   setReduced(reduced: boolean): void {
@@ -646,10 +656,16 @@ export class EffectsLayer {
     this.highTime = 0
   }
 
-  private beginWarmup(kind: 'launch' | 'resume', at: number): void {
+  private beginWarmup(kind: 'launch' | 'resume' | 'connect', at: number): void {
     this.resumedAt = at
     this.resumeKind = kind
-    this.warmupUntil = at + (kind === 'launch' ? LAUNCH_WARMUP_MS : RESUME_WARMUP_MS)
+    this.warmupUntil =
+      at +
+      (kind === 'launch'
+        ? LAUNCH_WARMUP_MS
+        : kind === 'resume'
+          ? RESUME_WARMUP_MS
+          : LINK_WARMUP_MS)
     this.emaFrameMs = 1000 / 60
     this.lowTime = 0
     this.highTime = 0
