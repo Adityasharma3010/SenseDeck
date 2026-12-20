@@ -1,34 +1,12 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ControllerSnapshot } from '../../../../shared/controller'
-import {
-  TEST_STEP_IDS,
-  type TestOutcome,
-  type TestStepId,
-  type TestStepResult
-} from '../../../../shared/guidedTest'
-import { ScanStage } from './ScanStage'
-import { StepPanel } from './StepPanel'
-import { SummarySheet } from './SummarySheet'
 import { canRecordStep } from './measurements'
-import {
-  MEASURED_STEP_IDS,
-  useGuidedTest,
-  type GuidedPhase,
-  type MeasuredStepId
-} from './useGuidedTest'
+import { FocusStage } from './FocusStage'
+import { ManualOutputControls } from './ManualOutputControls'
+import { MissionRail } from './MissionRail'
+import { SummarySheet } from './SummarySheet'
+import { useGuidedTest } from './useGuidedTest'
 import './scan.css'
-
-const STEP_LABELS: Record<TestStepId, string> = {
-  buttons: 'Buttons',
-  'stick-range': 'Stick range',
-  'stick-drift': 'Stick drift',
-  triggers: 'Trigger range',
-  touchpad: 'Touchpad',
-  gyro: 'Gyro & tilt',
-  rumble: 'Rumble',
-  lights: 'Lightbar',
-  'bluetooth-check': 'Bluetooth check'
-}
 
 function transportLabel(transport: ControllerSnapshot['transport']): string {
   if (transport === 'usb') return 'USB'
@@ -42,92 +20,12 @@ function reportModeLabel(reportMode: ControllerSnapshot['inputs']['reportMode'])
   return 'detecting…'
 }
 
-function outcomeLabel(outcome: TestOutcome): string {
-  if (outcome === 'pass') return 'Pass'
-  if (outcome === 'check') return 'Check'
-  if (outcome === 'fail') return 'Fail'
-  if (outcome === 'skipped') return 'Skipped'
-  return 'Not available over Bluetooth'
-}
-
-function stepStateLabel(
-  id: TestStepId,
-  activeStep: MeasuredStepId | null,
-  phase: GuidedPhase,
-  result: TestStepResult | undefined
-): string {
-  if (result) {
-    if (result.interrupted && result.outcome === 'pass') return 'Pass (interrupted)'
-    return result.interrupted ? `${outcomeLabel(result.outcome)} · interrupted` : outcomeLabel(result.outcome)
-  }
-  if (id === activeStep) {
-    if (phase === 'running') return 'Running'
-    if (phase === 'awaiting-user') return 'Review'
-    if (phase === 'recorded') return 'Recorded'
-  }
-  return 'Idle'
-}
-
-function stepRailState(
-  id: TestStepId,
-  activeStep: MeasuredStepId | null,
-  phase: GuidedPhase,
-  result: TestStepResult | undefined
-): string {
-  if (result) {
-    if (result.outcome === 'skipped') return 'skipped'
-    if (result.outcome === 'fail') return 'fail'
-    if (result.outcome === 'check' || result.interrupted) return 'check'
-    return 'pass'
-  }
-  if (id === activeStep && phase === 'running') return 'active'
-  return 'idle'
-}
-
-const StepRail = memo(function StepRail({
-  activeStep,
-  phase,
-  results
-}: {
-  activeStep: MeasuredStepId | null
-  phase: GuidedPhase
-  results: Partial<Record<TestStepId, TestStepResult>>
-}) {
-  const recorded = Object.keys(results).length
-  return (
-    <aside className="scan-rail" aria-label="Test steps">
-      <div className="scan-rail-head">
-        <span className="hud-label">Test sequence</span>
-        <span className="scan-rail-count">
-          {recorded === 0 ? 'All idle' : `${recorded} recorded`}
-        </span>
-      </div>
-      <ol className="scan-steps">
-        {TEST_STEP_IDS.map((id, index) => {
-          const result = results[id]
-          const state = stepRailState(id, activeStep, phase, result)
-          const label = stepStateLabel(id, activeStep, phase, result)
-          return (
-            <li key={id} className="scan-step" data-state={state}>
-              <span className="scan-step-id">{String(index + 1).padStart(2, '0')}</span>
-              <span className="scan-step-name">{STEP_LABELS[id]}</span>
-              <span className="scan-step-state">{label}</span>
-            </li>
-          )
-        })}
-      </ol>
-      <p className="scan-rail-note">
-        {activeStep ? 'Test in progress' : MEASURED_STEP_IDS.length === 0 ? 'No test active' : 'Select a step'}
-      </p>
-    </aside>
-  )
-})
-
 export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const transport = snapshot.transport
   const reportMode = snapshot.inputs.reportMode
   const test = useGuidedTest(snapshot)
   const [showSummary, setShowSummary] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
   const scanHostRef = useRef<HTMLDivElement | null>(null)
   const lastPullRef = useRef({ l2: -1, r2: -1 })
 
@@ -150,7 +48,6 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
     }
   }, [snapshot.connected, snapshot.inputs.triggers])
 
-  const canStart = snapshot.connected && test.phase === 'idle'
   const canRecord =
     test.live !== null &&
     (test.live.stepId === 'rumble' || test.live.stepId === 'lights'
@@ -165,10 +62,10 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
           test.live.interrupted
         ))
   const recordedResult = test.activeStep ? test.results[test.activeStep] : undefined
-  const visibleSteps = MEASURED_STEP_IDS.filter(
-    (stepId) => stepId !== 'bluetooth-check' || transport === 'bluetooth'
-  )
   const recordedCount = Object.keys(test.results).length
+
+  const toggleInfo = useCallback(() => setInfoOpen((value) => !value), [])
+  const closeSummary = useCallback(() => setShowSummary(false), [])
 
   return (
     <div className="scan-page">
@@ -202,101 +99,43 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
       </header>
 
       <div className="scan-layout">
-        <div className="scan-side">
-          <StepRail
-            activeStep={test.activeStep}
-            phase={test.phase}
-            results={test.results}
-          />
-
-          <section className="scan-controls" aria-label="Test controls">
-            <div className="scan-step-buttons">
-              {visibleSteps.map((stepId) => (
-                <button
-                  key={stepId}
-                  type="button"
-                  className="scan-btn"
-                  data-variant={test.activeStep === stepId ? 'current' : 'idle'}
-                  disabled={
-                    (!canStart && test.activeStep !== stepId) ||
-                    !snapshot.connected ||
-                    stepId === 'bluetooth-check' && transport !== 'bluetooth'
-                  }
-                  onClick={() => test.startStep(stepId)}
-                >
-                  {STEP_LABELS[stepId]}
-                </button>
-              ))}
-            </div>
-
-            {test.live && (
-              <StepPanel
-                live={test.live}
-                onSendRumble={test.sendRumble}
-                onSetRumbleCheck={test.setRumbleCheck}
-                onSendLightbar={test.sendLightbar}
-                onSetLightCheck={test.setLightCheck}
-                onRestoreBlue={test.restoreBlue}
-                onStopOutput={test.stopOutputNow}
-                onToggleBluetooth={test.toggleBluetoothItem}
-              />
-            )}
-
-            <div className="scan-actions">
-              <button
-                type="button"
-                className="scan-action scan-action--primary"
-                disabled={!canRecord || !snapshot.connected}
-                onClick={test.recordStep}
-              >
-                Record
-              </button>
-              <button
-                type="button"
-                className="scan-action"
-                disabled={!test.activeStep || test.phase === 'recorded'}
-                onClick={test.skipStep}
-              >
-                Skip
-              </button>
-              <button
-                type="button"
-                className="scan-action"
-                disabled={!test.activeStep || !snapshot.connected}
-                onClick={test.redoStep}
-              >
-                Redo
-              </button>
-              <button
-                type="button"
-                className="scan-action"
-                disabled={!test.activeStep}
-                onClick={test.closeStep}
-              >
-                Close
-              </button>
-            </div>
-            {recordedResult && test.phase === 'recorded' && (
-              <p className="scan-recorded">
-                Recorded: <strong data-outcome={recordedResult.outcome}>
-                  {outcomeLabel(recordedResult.outcome)}
-                </strong>
-                {recordedResult.interrupted ? ' · interrupted' : ''}
-              </p>
-            )}
-          </section>
-        </div>
-
-        <ScanStage
+        <MissionRail
+          activeStep={test.activeStep}
+          phase={test.phase}
+          results={test.results}
+          connected={snapshot.connected}
+          transport={transport}
+          onSelect={test.startStep}
+        />
+        <FocusStage
           snapshot={snapshot}
           partStates={test.partStates}
           graphicHostRef={scanHostRef}
+          live={test.live}
         />
       </div>
 
-      {showSummary && (
-        <SummarySheet results={test.results} onClose={() => setShowSummary(false)} />
-      )}
+      <ManualOutputControls
+        live={test.live}
+        recordedResult={recordedResult}
+        canRecord={canRecord}
+        connected={snapshot.connected}
+        infoOpen={infoOpen}
+        onToggleInfo={toggleInfo}
+        onSendRumble={test.sendRumble}
+        onSetRumbleCheck={test.setRumbleCheck}
+        onSendLightbar={test.sendLightbar}
+        onSetLightCheck={test.setLightCheck}
+        onRestoreBlue={test.restoreBlue}
+        onStopOutput={test.stopOutputNow}
+        onToggleBluetooth={test.toggleBluetoothItem}
+        onRecord={test.recordStep}
+        onSkip={test.skipStep}
+        onRedo={test.redoStep}
+        onClose={test.closeStep}
+      />
+
+      {showSummary && <SummarySheet results={test.results} onClose={closeSummary} />}
     </div>
   )
 }
