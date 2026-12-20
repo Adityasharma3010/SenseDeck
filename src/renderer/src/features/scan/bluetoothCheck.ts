@@ -14,11 +14,11 @@ export interface BluetoothCheckItem {
 export const BLUETOOTH_CHECK_ITEMS: BluetoothCheckItem[] = [
   {
     id: 'touch-trail',
-    label: 'Touch trail follows fingers on the touchpad'
+    label: 'Touch dots follow fingers on the touchpad'
   },
   {
     id: 'tilt-recenter',
-    label: 'Tilt follows the controller and Recenter works on Bay'
+    label: 'Tilt follows the controller and Recenter works'
   },
   {
     id: 'disconnect-clears',
@@ -26,9 +26,28 @@ export const BLUETOOTH_CHECK_ITEMS: BluetoothCheckItem[] = [
   },
   {
     id: 'fps-tier1',
-    label: '60 fps and tier 1 in the dev pill with sticks, touch and tilt'
+    label: '60 fps and tier 1 with sticks, touch and tilt'
   }
 ]
+
+export interface BluetoothDisconnectLike {
+  observed: boolean
+  reconnected: boolean
+  buttonsReset: boolean | null
+  sticksReset: boolean | null
+  touchReset: boolean | null
+}
+
+/** One-line live summary of the observed link drop for the disconnect check. */
+export function describeBluetoothDisconnect(disconnect: BluetoothDisconnectLike): string {
+  if (!disconnect.observed) return 'Disconnect check: waiting for a link drop'
+  const reset = [
+    disconnect.buttonsReset ? 'buttons neutral' : 'buttons stuck',
+    disconnect.sticksReset ? 'sticks neutral' : 'sticks stuck',
+    disconnect.touchReset ? 'touch neutral' : 'touch stuck'
+  ].join(' · ')
+  return `Disconnect observed — ${reset}${disconnect.reconnected ? ' · reconnected' : ' · link down'}`
+}
 
 export type BluetoothCheckItems = Partial<Record<BluetoothCheckItemId, boolean>>
 

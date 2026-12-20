@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useEffect, useState } from 'react'
 import {
   BLUETOOTH_LIMITED_LABEL,
   GYRO_THRESHOLDS,
@@ -15,6 +15,87 @@ import {
   type StickDirection
 } from './measurements'
 import type { GuidedLiveView } from './guidedStepLogic'
+import { describeBluetoothDisconnect } from './bluetoothCheck'
+import { getTiltBaseline, subscribeTiltBaseline } from '../input/useControllerTilt'
+
+type BluetoothLive = NonNullable<GuidedLiveView['bluetooth']>
+
+const TILT_HUD_MAX_RAD = Math.PI / 2
+
+function formatTilt(value: number): string {
+  if (!Number.isFinite(value)) return '--'
+  const shown = Math.abs(value) < 0.005 ? 0 : value
+  return `${shown > 0 ? '+' : ''}${shown.toFixed(2)} rad`
+}
+
+function touchPct(value: number): number {
+  const clamped = Number.isFinite(value) ? Math.min(1, Math.max(-1, value)) : 0
+  return (clamped + 1) * 50
+}
+
+function TiltReadout({
+  label,
+  value,
+  available
+}: {
+  label: string
+  value: number
+  available: boolean
+}) {
+  const clamped =
+    available && Number.isFinite(value)
+      ? Math.min(TILT_HUD_MAX_RAD, Math.max(-TILT_HUD_MAX_RAD, value))
+      : 0
+  const pct = (clamped / TILT_HUD_MAX_RAD + 1) * 50
+  return (
+    <div className="bt-tilt" data-available={available}>
+      <span className="bt-tilt-label">{label}</span>
+      <strong className="bt-tilt-value">{available ? formatTilt(value) : '--'}</strong>
+      <div className="bt-tilt-track" aria-hidden="true">
+        <span className="bt-tilt-center" />
+        {available && <span className="bt-tilt-dot" style={{ left: `${pct}%` }} />}
+      </div>
+    </div>
+  )
+}
+
+function useTiltBaseline(): { pitch: number; roll: number } {
+  const [baseline, setBaseline] = useState(() => {
+    const current = getTiltBaseline()
+    return { pitch: current.pitch, roll: current.roll }
+  })
+  useEffect(() => {
+    const update = (): void => {
+      const current = getTiltBaseline()
+      setBaseline((prev) =>
+        prev.pitch === current.pitch && prev.roll === current.roll
+          ? prev
+          : { pitch: current.pitch, roll: current.roll }
+      )
+    }
+    return subscribeTiltBaseline(update)
+  }, [])
+  return baseline
+}
+
+function BluetoothTouchpadHud({ bluetooth }: { bluetooth: BluetoothLive }) {
+  return (
+    <div className="bt-touchpad">
+      <span className="bt-touchpad-label">Touchpad</span>
+      <div className="bt-touchpad-surface" aria-hidden="true">
+        {bluetooth.touchPoints.map((point, index) =>
+          point.active ? (
+            <span
+              key={index}
+              className="bt-touchpad-dot"
+              style={{ left: `${touchPct(point.x)}%`, top: `${touchPct(point.y)}%` }}
+            />
+          ) : null
+        )}
+      </div>
+    </div>
+  )
+}
 
 const OUTCOME_TEXT: Record<string, string> = {
   pass: 'Pass',
@@ -112,6 +193,10 @@ function ButtonChip({ check }: { check: ButtonCheck }) {
 }
 
 export const HudReadouts = memo(function HudReadouts({ live }: { live: GuidedLiveView }) {
+  const tiltBaseline = useTiltBaseline()
+  const btTilt = live.bluetooth?.tilt
+  const btPitch = btTilt ? btTilt.pitch - tiltBaseline.pitch : 0
+  const btRoll = btTilt ? btTilt.roll - tiltBaseline.roll : 0
   const requiredCount = live.buttons?.required ?? 0
   const doneCount = live.buttons?.done ?? 0
   const requiredSum = live.buttons
@@ -449,6 +534,31 @@ export const HudReadouts = memo(function HudReadouts({ live }: { live: GuidedLiv
               </div>
             </div>
           ))}
+          <div className="hud-slot" data-slot="ml">
+            <TiltReadout
+              label="Tilt pitch"
+              value={btPitch}
+              available={live.bluetooth.tilt.available}
+            />
+          </div>
+          <div className="hud-slot" data-slot="mr">
+            <TiltReadout
+              label="Tilt roll"
+              value={btRoll}
+              available={live.bluetooth.tilt.available}
+            />
+          </div>
+          <div className="hud-slot" data-slot="bc">
+            <BluetoothTouchpadHud bluetooth={live.bluetooth} />
+          </div>
+          <div className="hud-slot" data-slot="bl">
+            <p
+              className="drift-note bt-disconnect-note"
+              data-observed={live.bluetooth.disconnect.observed ? 'true' : 'false'}
+            >
+              {describeBluetoothDisconnect(live.bluetooth.disconnect)}
+            </p>
+          </div>
         </>
       )}
     </div>

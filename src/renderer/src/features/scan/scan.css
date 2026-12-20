@@ -575,6 +575,15 @@
   line-height: 1.4;
 }
 
+.step-disconnected {
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid rgba(127, 230, 255, 0.32);
+  color: var(--scan-cyan);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
 .scan-recorded {
   margin: 0;
   font-family: var(--mono);
@@ -753,6 +762,60 @@
 
 .check-item input {
   accent-color: var(--ok);
+}
+
+/* Bluetooth check: live touchpad dots, tilt readouts and disconnect status. */
+.manual-group--checks.manual-group--bt-checks {
+  width: 380px;
+  max-width: 60vw;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.check-row .check-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.manual-controls .check-item[data-suggested='true']:not([data-checked='true']) {
+  color: var(--scan-amber);
+}
+
+.check-suggested {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--scan-amber);
+  border: 1px solid rgba(255, 176, 32, 0.4);
+  padding: 0 3px;
+}
+
+.check-live-fps {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--scan-cyan);
+  white-space: nowrap;
+}
+
+.bt-disconnect-status {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 8px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.bt-disconnect-status[data-observed='true'] {
+  color: var(--scan-cyan);
 }
 
 /* ---------- summary sheet (HUD panel, not a modal) ---------- */
@@ -1586,6 +1649,104 @@ body:has(.dev-fx-badge) .scan-link {
 
 .hud-slot .trigger-bar { background: rgba(127, 230, 255, 0.14); }
 .hud-slot .trigger-bar span { background: var(--scan-cyan); }
+
+/* Bluetooth check HUD: plain solid touch dots, tilt dot bars, disconnect note. */
+.bt-touchpad {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  max-width: 150px;
+}
+
+.bt-touchpad-label {
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(160, 190, 220, 0.85);
+  text-align: center;
+}
+
+.bt-touchpad-surface {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--scan-cyan-line);
+  border-radius: 4px;
+  background: rgba(5, 14, 30, 0.78);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.bt-touchpad-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--scan-cyan);
+  pointer-events: none;
+}
+
+.bt-tilt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  max-width: 128px;
+  padding: 3px 5px;
+  border: 1px solid var(--scan-cyan-line);
+  background: rgba(5, 14, 30, 0.78);
+  box-sizing: border-box;
+}
+
+.bt-tilt-label {
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(160, 190, 220, 0.85);
+}
+
+.bt-tilt-value {
+  font-size: 11px;
+  color: var(--scan-cyan);
+}
+
+.bt-tilt[data-available='false'] .bt-tilt-value {
+  color: var(--muted);
+}
+
+.bt-tilt-track {
+  position: relative;
+  height: 8px;
+  border: 1px solid rgba(127, 230, 255, 0.25);
+  background: rgba(127, 230, 255, 0.1);
+}
+
+.bt-tilt-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(160, 190, 220, 0.5);
+}
+
+.bt-tilt-dot {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--scan-cyan);
+}
+
+.bt-disconnect-note[data-observed='true'] {
+  border-color: rgba(127, 230, 255, 0.45);
+}
 
 /* ---- Bottom controls bar: fixed height, grouped, overflow handled ---- */
 

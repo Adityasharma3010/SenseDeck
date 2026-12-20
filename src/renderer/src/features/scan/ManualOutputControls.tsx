@@ -1,8 +1,14 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { TestStepResult, TestOutcome } from '../../../../shared/guidedTest'
 import type { FullScanProgress, GuidedLiveView } from './guidedStepLogic'
 import { LIGHTBAR_MAX_MS, RUMBLE_MAX_MS } from '../../../../shared/output'
-import { BLUETOOTH_CHECK_ITEMS, type BluetoothCheckItemId } from './bluetoothCheck'
+import {
+  BLUETOOTH_CHECK_ITEMS,
+  describeBluetoothDisconnect,
+  type BluetoothCheckItemId
+} from './bluetoothCheck'
+import { useMotion } from '../motion/MotionProvider'
+import { recenterTilt } from '../input/useControllerTilt'
 import {
   LIGHT_DEFAULT_DURATION_MS,
   LIGHT_DURATION_OPTIONS,
@@ -123,26 +129,11 @@ export const ManualOutputControls = memo(function ManualOutputControls({
           />
         )}
         {live && stepId === 'bluetooth-check' && live.bluetooth && (
-          <div className="manual-group manual-group--checks">
-            <span className="manual-group-label">Checks</span>
-            <div className="check-list">
-              {showBluetoothChecklist &&
-                BLUETOOTH_CHECK_ITEMS.map((item) => {
-                  const checked = Boolean(live.bluetooth!.items[item.id])
-                  return (
-                    <label key={item.id} className="check-item" data-checked={checked}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={live.phase === 'recorded'}
-                        onChange={() => onToggleBluetooth(item.id)}
-                      />
-                      <span>{item.label}</span>
-                    </label>
-                  )
-                })}
-            </div>
-          </div>
+          <BluetoothChecks
+            live={live}
+            showChecklist={showBluetoothChecklist}
+            onToggle={onToggleBluetooth}
+          />
         )}
       <div className="manual-controls-actions">
         <div className="scan-actions">
@@ -169,7 +160,7 @@ export const ManualOutputControls = memo(function ManualOutputControls({
           <button
             type="button"
             className="scan-action scan-action--primary"
-            disabled={!canRecord || !connected}
+            disabled={!canRecord || (!connected && live?.stepId !== 'bluetooth-check')}
             onClick={onRecord}
           >
             Record
@@ -229,6 +220,95 @@ export const ManualOutputControls = memo(function ManualOutputControls({
     </section>
   )
 })
+
+function BluetoothChecks({
+  live,
+  showChecklist,
+  onToggle
+}: {
+  live: GuidedLiveView
+  showChecklist: boolean
+  onToggle: (itemId: BluetoothCheckItemId) => void
+}) {
+  const bluetooth = live.bluetooth
+  const { fx } = useMotion()
+  const [fxReadout, setFxReadout] = useState<{ fps: number; tier: number }>(() => {
+    const stats = fx.getStats()
+    return { fps: stats.fps, tier: stats.tier }
+  })
+
+  // Same source as the dev pill: EffectsLayer.getStats(), polled at its rate.
+  useEffect(() => {
+    const read = (): void => {
+      const stats = fx.getStats()
+      setFxReadout((prev) =>
+        prev.fps === stats.fps && prev.tier === stats.tier
+          ? prev
+          : { fps: stats.fps, tier: stats.tier }
+      )
+    }
+    read()
+    const id = window.setInterval(read, 500)
+    return () => window.clearInterval(id)
+  }, [fx])
+
+  if (!bluetooth) return null
+  const locked = live.phase === 'recorded'
+  const tilt = bluetooth.tilt
+  const disconnect = bluetooth.disconnect
+
+  return (
+    <div className="manual-group manual-group--checks manual-group--bt-checks">
+      <span className="manual-group-label">Checks</span>
+      <div className="check-list">
+        {showChecklist &&
+          BLUETOOTH_CHECK_ITEMS.map((item) => {
+            const checked = Boolean(bluetooth.items[item.id])
+            const suggested = item.id === 'disconnect-clears' && disconnect.suggested
+            return (
+              <div key={item.id} className="check-row">
+                <label
+                  className="check-item"
+                  data-checked={checked}
+                  data-suggested={suggested ? 'true' : 'false'}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={locked}
+                    onChange={() => onToggle(item.id)}
+                  />
+                  <span>{item.label}</span>
+                  {suggested && !checked && <em className="check-suggested">Suggested</em>}
+                </label>
+                {item.id === 'tilt-recenter' && (
+                  <button
+                    type="button"
+                    className="scan-action scan-action--small"
+                    disabled={locked || !tilt.available}
+                    onClick={() => recenterTilt(tilt.pitch, tilt.roll)}
+                  >
+                    Recenter
+                  </button>
+                )}
+                {item.id === 'fps-tier1' && (
+                  <span className="check-live-fps">
+                    {fxReadout.fps} fps · tier {fxReadout.tier}
+                  </span>
+                )}
+              </div>
+            )
+          })}
+      </div>
+      <p
+        className="bt-disconnect-status"
+        data-observed={disconnect.observed ? 'true' : 'false'}
+      >
+        {describeBluetoothDisconnect(disconnect)}
+      </p>
+    </div>
+  )
+}
 
 function RumblePanel({
   live,

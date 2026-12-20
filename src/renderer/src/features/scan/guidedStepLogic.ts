@@ -11,7 +11,12 @@ import {
   type TestStepId,
   type TestStepResult
 } from '../../../../shared/guidedTest'
-import type { ControllerInputs, InputReportMode, Transport } from '../../../../shared/controller'
+import type {
+  ControllerInputs,
+  InputReportMode,
+  TouchPoint,
+  Transport
+} from '../../../../shared/controller'
 import {
   BUTTON_DEFINITIONS,
   DRIFT_MOVE_TOLERANCE,
@@ -167,6 +172,28 @@ export interface OutputRunState {
   lightChecks: LightChecks
 }
 
+export interface BluetoothTiltLive {
+  available: boolean
+  pitch: number
+  roll: number
+}
+
+export interface BluetoothDisconnectState {
+  /** True once a link drop has been seen during the step. */
+  observed: boolean
+  /** True when the link came back on the same transport after a drop. */
+  reconnected: boolean
+  /** Whether the disconnected snapshot showed each input back at neutral. */
+  buttonsReset: boolean | null
+  sticksReset: boolean | null
+  touchReset: boolean | null
+}
+
+export interface BluetoothDisconnectLive extends BluetoothDisconnectState {
+  /** True when the drop was observed and all three reset checks passed. */
+  suggested: boolean
+}
+
 export interface BluetoothRunState {
   /** Manual items checked by the user. */
   items: BluetoothCheckItems
@@ -174,6 +201,12 @@ export interface BluetoothRunState {
   streaming: { buttons: boolean; touchpadSurface: boolean; motion: boolean }
   /** Motion track used to detect gyro/tilt change beyond the existing Check level. */
   motionTrack: GyroTrack
+  /** Latest touch slots from touchpad.points (refreshed per snapshot, live view at ~10 Hz). */
+  touchPoints: [TouchPoint, TouchPoint]
+  /** Latest raw gravity tilt (refreshed per snapshot, live view at ~10 Hz). */
+  tilt: BluetoothTiltLive
+  /** Link-drop observation for the disconnect-clears check. */
+  disconnect: BluetoothDisconnectState
 }
 
 export function createOutputRunState(): OutputRunState {
@@ -197,7 +230,19 @@ export function createBluetoothRunState(): BluetoothRunState {
   return {
     items: {},
     streaming: { buttons: false, touchpadSurface: false, motion: false },
-    motionTrack: createGyroTrack()
+    motionTrack: createGyroTrack(),
+    touchPoints: [
+      { active: false, x: 0, y: 0 },
+      { active: false, x: 0, y: 0 }
+    ],
+    tilt: { available: false, pitch: 0, roll: 0 },
+    disconnect: {
+      observed: false,
+      reconnected: false,
+      buttonsReset: null,
+      sticksReset: null,
+      touchReset: null
+    }
   }
 }
 
@@ -292,6 +337,9 @@ export interface GuidedLiveView {
     streaming: { buttons: boolean; touchpadSurface: boolean; motion: boolean }
     items: BluetoothCheckItems
     outcome: TestOutcome
+    touchPoints: [TouchPoint, TouchPoint]
+    tilt: BluetoothTiltLive
+    disconnect: BluetoothDisconnectLive
   }
 }
 
@@ -615,6 +663,76 @@ export function buildGuidedPartStates(run: ActiveRun, phase: GuidedPhase): PartS
   return map
 }
 
+const NEUTRAL_AXIS_EPS = 0.01
+
+function copyTouchPoint(point: TouchPoint | undefined): TouchPoint {
+  if (!point) return { active: false, x: 0, y: 0 }
+  return {
+    active: Boolean(point.active),
+    x: Number.isFinite(point.x) ? point.x : 0,
+    y: Number.isFinite(point.y) ? point.y : 0
+  }
+}
+
+/** Which inputs are back at neutral in a disconnected snapshot. */
+export function disconnectNeutralState(inputs: ControllerInputs): {
+  buttonsReset: boolean
+  sticksReset: boolean
+  touchReset: boolean
+} {
+  const buttonsReset = !BUTTON_DEFINITIONS.some((def) => Boolean(inputs.buttons[def.key]))
+  const axisNeutral = (value: number): boolean =>
+    Number.isFinite(value) && Math.abs(value) <= NEUTRAL_AXIS_EPS
+  const raw = inputs.rawSticks
+  const sticksReset =
+    axisNeutral(raw.left.x) &&
+    axisNeutral(raw.left.y) &&
+    axisNeutral(raw.right.x) &&
+    axisNeutral(raw.right.y)
+  const points = inputs.touchpad?.points ?? []
+  const touchReset = !points.some((point) => Boolean(point && point.active))
+  return { buttonsReset, sticksReset, touchReset }
+}
+
+/**
+ * Records a link drop during bluetooth-check without interrupting it.
+ * Returns true when the stored observation changed and the live view needs a commit.
+ */
+export function observeBluetoothDisconnect(run: ActiveRun, inputs: ControllerInputs): boolean {
+  if (run.stepId !== 'bluetooth-check') return false
+  const state = run.bluetooth.disconnect
+  if (state.observed && !state.reconnected) return false
+  const { buttonsReset, sticksReset, touchReset } = disconnectNeutralState(inputs)
+  const changed =
+    !state.observed ||
+    state.reconnected ||
+    state.buttonsReset !== buttonsReset ||
+    state.sticksReset !== sticksReset ||
+    state.touchReset !== touchReset
+  state.observed = true
+  state.reconnected = false
+  state.buttonsReset = buttonsReset
+  state.sticksReset = sticksReset
+  state.touchReset = touchReset
+  const hadTouch = run.bluetooth.touchPoints.some((point) => point.active)
+  const hadTilt = run.bluetooth.tilt.available
+  run.bluetooth.touchPoints = [
+    { active: false, x: 0, y: 0 },
+    { active: false, x: 0, y: 0 }
+  ]
+  run.bluetooth.tilt = { available: false, pitch: 0, roll: 0 }
+  return changed || hadTouch || hadTilt
+}
+
+/** Marks that the link came back on the same transport; the step stays open. */
+export function markBluetoothReconnected(run: ActiveRun): boolean {
+  if (run.stepId !== 'bluetooth-check') return false
+  const state = run.bluetooth.disconnect
+  if (!state.observed || state.reconnected) return false
+  state.reconnected = true
+  return true
+}
+
 export function buildGuidedLive(run: ActiveRun, phase: GuidedPhase): GuidedLiveView {
   const base: GuidedLiveView = {
     stepId: run.stepId,
@@ -765,12 +883,30 @@ export function buildGuidedLive(run: ActiveRun, phase: GuidedPhase): GuidedLiveV
     }
   }
 
+  const disconnect = run.bluetooth.disconnect
   return {
     ...base,
     bluetooth: {
       streaming: { ...run.bluetooth.streaming },
       items: { ...run.bluetooth.items },
-      outcome: evaluateBluetoothCheck(run.bluetooth.items)
+      outcome: evaluateBluetoothCheck(run.bluetooth.items),
+      touchPoints: [
+        { ...run.bluetooth.touchPoints[0] },
+        { ...run.bluetooth.touchPoints[1] }
+      ],
+      tilt: { ...run.bluetooth.tilt },
+      disconnect: {
+        observed: disconnect.observed,
+        reconnected: disconnect.reconnected,
+        buttonsReset: disconnect.buttonsReset,
+        sticksReset: disconnect.sticksReset,
+        touchReset: disconnect.touchReset,
+        suggested:
+          disconnect.observed &&
+          disconnect.buttonsReset === true &&
+          disconnect.sticksReset === true &&
+          disconnect.touchReset === true
+      }
     }
   }
 }
@@ -892,10 +1028,15 @@ export function snapshotMeasured(run: ActiveRun): TestMeasuredValues {
     }
   }
   // bluetooth-check
+  const disconnect = run.bluetooth.disconnect
   const measured: TestMeasuredValues = {
     streamingButtons: run.bluetooth.streaming.buttons,
     streamingTouchpad: run.bluetooth.streaming.touchpadSurface,
-    streamingMotion: run.bluetooth.streaming.motion
+    streamingMotion: run.bluetooth.streaming.motion,
+    disconnectObserved: disconnect.observed,
+    disconnectButtonsReset: disconnect.buttonsReset,
+    disconnectSticksReset: disconnect.sticksReset,
+    disconnectTouchReset: disconnect.touchReset
   }
   for (const item of BLUETOOTH_CHECK_ITEMS) {
     measured[item.id] = Boolean(run.bluetooth.items[item.id])
@@ -1190,6 +1331,16 @@ export function stepInputsChanged(
     if (run.pressedSeen.size > 0) run.bluetooth.streaming.buttons = true
     if (run.touchpad.seen) run.bluetooth.streaming.touchpadSurface = true
     if (gyroMotionObserved(run.bluetooth.motionTrack)) run.bluetooth.streaming.motion = true
+    // Live HUD data stays in the run ref; the 100 ms ticker commits it at ~10 Hz.
+    const points = inputs.touchpad?.points ?? []
+    run.bluetooth.touchPoints = [copyTouchPoint(points[0]), copyTouchPoint(points[1])]
+    const motion = inputs.motion
+    const tiltPitch = motion?.orientation?.tiltPitch
+    const tiltRoll = motion?.orientation?.tiltRoll
+    run.bluetooth.tilt =
+      motion?.available && Number.isFinite(tiltPitch) && Number.isFinite(tiltRoll)
+        ? { available: true, pitch: tiltPitch, roll: tiltRoll }
+        : { available: false, pitch: 0, roll: 0 }
     const after =
       `${+run.bluetooth.streaming.buttons}${+run.bluetooth.streaming.touchpadSurface}${+run.bluetooth.streaming.motion}`
     return { changed: changed || before !== after, completed: false }

@@ -23,6 +23,8 @@ import {
   isBluetoothUnavailableStep,
   isFullScanStepComplete,
   isOutputRecordable,
+  markBluetoothReconnected,
+  observeBluetoothDisconnect,
   samePartStates,
   stepInputsChanged,
   type ActiveRun,
@@ -340,9 +342,10 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     [autoRecordRun, commit, setPhase]
   )
 
-  const interruptActive = useCallback((): void => {
+  const interruptActive = useCallback((allowBluetoothCheck = false): void => {
     const run = runRef.current
     if (!run || phaseRef.current === 'recorded' || run.interrupted) return
+    if (run.stepId === 'bluetooth-check' && !allowBluetoothCheck) return
     run.interrupted = true
     run.output.sending = null
     run.output.sendingTarget = null
@@ -429,7 +432,13 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     const run = runRef.current
     if (!run || phaseRef.current === 'recorded') return
 
-    if (!snapshot.connected || snapshot.transport !== run.transport) {
+    if (!snapshot.connected) {
+      if (run.stepId === 'bluetooth-check') {
+        // The BT check observes a link drop instead of interrupting: record
+        // whether inputs cleared, keep the step (and any full scan) open.
+        if (observeBluetoothDisconnect(run, snapshot.inputs)) commit(true)
+        return
+      }
       const outputStep =
         run.stepId === 'rumble' || run.stepId === 'lights'
       if (outputStep) stopOutput()
@@ -437,8 +446,36 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
       return
     }
 
-    const reportModeChanged = run.reportMode !== snapshot.inputs.reportMode
-    if (reportModeChanged) run.reportMode = snapshot.inputs.reportMode
+    if (run.stepId === 'bluetooth-check') {
+      // Same-transport reconnect (including reportMode still null) keeps the
+      // step open. A null transport while connected is unresolved, not a
+      // transport change. Only a confirmed different transport interrupts.
+      if (snapshot.transport === null) return
+      if (snapshot.transport !== run.transport) {
+        interruptActive(true)
+        return
+      }
+      if (markBluetoothReconnected(run)) {
+        // Same-transport reconnect clears the offline state.
+        commit(true)
+      }
+    } else if (snapshot.transport !== run.transport) {
+      // A reconnect on a different transport still interrupts (and aborts a scan).
+      const outputStep =
+        run.stepId === 'rumble' || run.stepId === 'lights'
+      if (outputStep) stopOutput()
+      interruptActive()
+      return
+    }
+
+    // Bluetooth check keeps its last known report mode while a reconnect
+    // report is still null; null is not a transport change.
+    const nextReportMode = snapshot.inputs.reportMode
+    const reportModeChanged =
+      run.stepId === 'bluetooth-check' && nextReportMode === null
+        ? false
+        : run.reportMode !== nextReportMode
+    if (reportModeChanged) run.reportMode = nextReportMode
 
     if (run.interrupted) return
 

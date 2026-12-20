@@ -49,6 +49,19 @@ function resetTiltBaseline(): void {
   notifyBaseline()
 }
 
+/** Read-only current recenter baseline; readouts subtract it to show recentered tilt. */
+export function getTiltBaseline(): { pitch: number; roll: number } {
+  return baseline
+}
+
+/** Subscribe to baseline changes (Recenter or disconnect reset). */
+export function subscribeTiltBaseline(listener: () => void): () => void {
+  baselineListeners.add(listener)
+  return () => {
+    baselineListeners.delete(listener)
+  }
+}
+
 function tiltToDegrees(radians: number, sign: number): number {
   if (!Number.isFinite(radians) || Math.abs(radians) < TILT_DEADBAND_RAD) return 0
   const degrees = radians * RAD_TO_DEG * sign

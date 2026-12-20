@@ -122,6 +122,12 @@ export function FocusStage({
   fullScan?: FullScanProgress | null
 }) {
   const banner: FullScanBanner | null = fullScan?.banner ?? null
+  const bluetoothWaiting =
+    live?.stepId === 'bluetooth-check' &&
+    (!snapshot.connected ||
+      snapshot.transport === null ||
+      (live.bluetooth?.disconnect.observed === true &&
+        live.bluetooth.disconnect.reconnected === false))
   const progress =
     fullScan && (fullScan.active || fullScan.paused)
       ? `Step ${Math.min(fullScan.index + 1, fullScan.total)} of ${fullScan.total}${
@@ -151,6 +157,11 @@ export function FocusStage({
           </span>
         )}
       </header>
+      {bluetoothWaiting && (
+        <p className="step-disconnected" role="status">
+          Controller disconnected, waiting to reconnect
+        </p>
+      )}
       {live && live.interrupted && (
         <p className="step-interrupt" role="status">
           {live.stepId === 'rumble' || live.stepId === 'lights'
