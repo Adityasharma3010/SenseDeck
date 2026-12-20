@@ -153,15 +153,17 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   const canStart = snapshot.connected && test.phase === 'idle'
   const canRecord =
     test.live !== null &&
-    canRecordStep(
-      test.live.stepId,
-      test.phase,
-      test.live.complete,
-      test.live.transport === 'bluetooth' &&
-        test.live.reportMode === null &&
-        (test.live.stepId === 'touchpad' || test.live.stepId === 'gyro'),
-      test.live.interrupted
-    )
+    (test.live.stepId === 'rumble' || test.live.stepId === 'lights'
+      ? test.live.outputs?.recordable === true
+      : canRecordStep(
+          test.live.stepId,
+          test.phase,
+          test.live.complete,
+          test.live.transport === 'bluetooth' &&
+            test.live.reportMode === null &&
+            (test.live.stepId === 'touchpad' || test.live.stepId === 'gyro'),
+          test.live.interrupted
+        ))
   const recordedResult = test.activeStep ? test.results[test.activeStep] : undefined
   const visibleSteps = MEASURED_STEP_IDS.filter(
     (stepId) => stepId !== 'bluetooth-check' || transport === 'bluetooth'
@@ -230,8 +232,12 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
             {test.live && (
               <StepPanel
                 live={test.live}
-                onRunOutput={test.runOutputEffect}
-                onConfirmOutput={test.confirmOutputEffect}
+                onSendRumble={test.sendRumble}
+                onSetRumbleCheck={test.setRumbleCheck}
+                onSendLightbar={test.sendLightbar}
+                onSetLightCheck={test.setLightCheck}
+                onRestoreBlue={test.restoreBlue}
+                onStopOutput={test.stopOutputNow}
                 onToggleBluetooth={test.toggleBluetoothItem}
               />
             )}

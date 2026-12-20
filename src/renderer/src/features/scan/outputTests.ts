@@ -1,115 +1,161 @@
 import {
+  INTENSITY_RANGE,
   LIGHTBAR_MAX_MS,
-  RUMBLE_MAX_MS,
-  type OutputResult
+  RGB_RANGE,
+  RUMBLE_MAX_MS
 } from '../../../../shared/output'
 import type { TestOutcome } from '../../../../shared/guidedTest'
 
-export type OutputConfirm = 'yes' | 'no' | 'unsure'
+/** Manual output control panels: rumble and lightbar. User-confirmed, never auto-pass. */
 
-export type OutputEffectId =
-  | 'rumble-left'
-  | 'rumble-right'
-  | 'light-red'
-  | 'light-green'
-  | 'light-blue'
+export type RumbleTarget = 'left' | 'right' | 'both'
 
-export interface OutputEffectDefinition {
-  id: OutputEffectId
-  label: string
-  kind: 'rumble' | 'light'
-  side?: 'left' | 'right'
-  colorName?: 'red' | 'green' | 'blue'
-  rgb?: { r: number; g: number; b: number }
+export type MotorCheck = 'felt' | 'not-felt' | 'unsure'
+
+export interface RumbleChecks {
+  left: MotorCheck | null
+  right: MotorCheck | null
+}
+
+export interface LightChecks {
+  colourMatched: boolean | null
+  restoredBlue: boolean | null
+}
+
+export interface RumbleSentValues {
+  left: number
+  right: number
   durationMs: number
 }
 
-/** Moderate test rumble intensity on the tested motor (0..1). */
-export const RUMBLE_TEST_INTENSITY = 0.5
-
-/** Each rumble motor test length in ms, capped by the shared maximum. */
-export const RUMBLE_EFFECT_MS = Math.min(1000, RUMBLE_MAX_MS)
-
-/** Each lightbar colour test length in ms, capped by the shared maximum. */
-export const LIGHT_EFFECT_MS = Math.min(1000, LIGHTBAR_MAX_MS)
-
-export const RUMBLE_EFFECTS: OutputEffectDefinition[] = [
-  {
-    id: 'rumble-left',
-    label: 'Left motor (heavy)',
-    kind: 'rumble',
-    side: 'left',
-    durationMs: RUMBLE_EFFECT_MS
-  },
-  {
-    id: 'rumble-right',
-    label: 'Right motor (soft)',
-    kind: 'rumble',
-    side: 'right',
-    durationMs: RUMBLE_EFFECT_MS
-  }
-]
-
-export const LIGHT_EFFECTS: OutputEffectDefinition[] = [
-  {
-    id: 'light-red',
-    label: 'Red',
-    kind: 'light',
-    colorName: 'red',
-    rgb: { r: 255, g: 0, b: 0 },
-    durationMs: LIGHT_EFFECT_MS
-  },
-  {
-    id: 'light-green',
-    label: 'Green',
-    kind: 'light',
-    colorName: 'green',
-    rgb: { r: 0, g: 255, b: 0 },
-    durationMs: LIGHT_EFFECT_MS
-  },
-  {
-    id: 'light-blue',
-    label: 'Blue',
-    kind: 'light',
-    colorName: 'blue',
-    rgb: { r: 0, g: 0, b: 255 },
-    durationMs: LIGHT_EFFECT_MS
-  }
-]
-
-export function effectDefinitions(stepId: 'rumble' | 'lights'): OutputEffectDefinition[] {
-  return stepId === 'rumble' ? RUMBLE_EFFECTS : LIGHT_EFFECTS
+export interface LightSentValues {
+  r: number
+  g: number
+  b: number
+  durationMs: number
 }
 
-export type OutputConfirmations = Partial<Record<OutputEffectId, OutputConfirm>>
+export const RUMBLE_DURATION_OPTIONS: readonly number[] = [500, 1000, 2000, 5000].filter(
+  (ms) => ms <= RUMBLE_MAX_MS
+)
+export const LIGHT_DURATION_OPTIONS: readonly number[] = [500, 1000, 2000, 3000].filter(
+  (ms) => ms <= LIGHTBAR_MAX_MS
+)
+export const RUMBLE_DEFAULT_DURATION_MS = 1000
+export const LIGHT_DEFAULT_DURATION_MS = 1000
 
-export function confirmationValue(confirm: OutputConfirm | undefined): number | null {
-  if (confirm === 'yes') return 1
-  if (confirm === 'no') return 0
-  return null
+interface LightPreset {
+  id: string
+  label: string
+  rgb: { r: number; g: number; b: number }
+}
+
+export const LIGHT_PRESETS: LightPreset[] = [
+  { id: 'red', label: 'Red', rgb: { r: 255, g: 0, b: 0 } },
+  { id: 'green', label: 'Green', rgb: { r: 0, g: 255, b: 0 } },
+  { id: 'blue', label: 'Blue', rgb: { r: 0, g: 0, b: 255 } },
+  { id: 'yellow', label: 'Yellow', rgb: { r: 255, g: 255, b: 0 } },
+  { id: 'magenta', label: 'Magenta', rgb: { r: 255, g: 0, b: 255 } },
+  { id: 'white', label: 'White', rgb: { r: 255, g: 255, b: 255 } },
+  { id: 'cyan', label: 'Cyan', rgb: { r: 0, g: 255, b: 255 } },
+  { id: 'orange', label: 'Orange', rgb: { r: 255, g: 128, b: 0 } }
+]
+
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min
+  return Math.min(max, Math.max(min, value))
+}
+
+/** Clamp a 0..1 motor intensity; non-finite becomes 0. */
+export function clampIntensity(value: number): number {
+  return clamp(value, INTENSITY_RANGE.min, INTENSITY_RANGE.max)
+}
+
+/** Clamp and round one 0..255 RGB channel; non-finite becomes 0. */
+export function clampRgbChannel(value: number): number {
+  return Math.round(clamp(value, RGB_RANGE.min, RGB_RANGE.max))
+}
+
+/** Clamp duration to 1..max ms. */
+function clampDurationMs(value: number, max: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 1
+  return Math.min(max, Math.max(1, Math.round(value)))
 }
 
 /**
- * Maps user confirmations to an outcome. All yes = Pass; none yes and no
- * unsure = Fail; everything else (any unsure, partial) = Check.
+ * Builds the clamped rumble intent for the chosen target. Only the targeted
+ * motor(s) use the slider values; the other motor is sent as 0.
  */
-export function evaluateOutputConfirmations(
-  ids: readonly OutputEffectId[],
-  confirmations: OutputConfirmations
-): TestOutcome {
-  const values = ids.map((id) => confirmations[id])
-  if (values.some((value) => value === undefined)) return 'check'
-  if (values.every((value) => value === 'yes')) return 'pass'
-  if (values.every((value) => value === 'no')) return 'fail'
+export function rumblePayloadFor(
+  target: RumbleTarget,
+  left: number,
+  right: number,
+  durationMs: number
+): RumbleSentValues {
+  const l = clampIntensity(left)
+  const r = clampIntensity(right)
+  return {
+    left: target === 'left' || target === 'both' ? l : 0,
+    right: target === 'right' || target === 'both' ? r : 0,
+    durationMs: clampDurationMs(durationMs, RUMBLE_MAX_MS)
+  }
+}
+
+/** Clamped lightbar intent. */
+export function lightPayloadFor(
+  r: number,
+  g: number,
+  b: number,
+  durationMs: number
+): LightSentValues {
+  return {
+    r: clampRgbChannel(r),
+    g: clampRgbChannel(g),
+    b: clampRgbChannel(b),
+    durationMs: clampDurationMs(durationMs, LIGHTBAR_MAX_MS)
+  }
+}
+
+/** Parses a #rgb or #rrggbb hex string; returns null when malformed. */
+export function parseHexColour(value: string): { r: number; g: number; b: number } | null {
+  const raw = value.trim().replace(/^#/, '')
+  const full =
+    raw.length === 3
+      ? raw
+          .split('')
+          .map((char) => char + char)
+          .join('')
+      : raw
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null
+  const n = Number.parseInt(full, 16)
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }
+}
+
+export function formatHexColour(r: number, g: number, b: number): string {
+  const hex = (v: number): string => clampRgbChannel(v).toString(16).padStart(2, '0')
+  return `#${hex(r)}${hex(g)}${hex(b)}`
+}
+
+/**
+ * Rumble outcome. Send failure = Fail; both felt = Pass; neither felt = Fail;
+ * anything else (one felt, or unsure) = Check.
+ */
+export function evaluateRumbleChecks(checks: RumbleChecks, sendFailed: boolean): TestOutcome {
+  if (sendFailed) return 'fail'
+  if (checks.left === null || checks.right === null) return 'check'
+  if (checks.left === 'felt' && checks.right === 'felt') return 'pass'
+  if (checks.left === 'not-felt' && checks.right === 'not-felt') return 'fail'
   return 'check'
 }
 
-/** App-side replacement outcome when the output service refused or failed to send. */
-export function outputFailureOutcome(): TestOutcome {
-  return 'fail'
-}
-
-/** True when the output call reported it accepted/queued the effect. */
-export function outputSendSucceeded(result: OutputResult | null | undefined): boolean {
-  return Boolean(result && result.ok)
+/**
+ * Lightbar outcome. Send failure = Fail; both confirmed = Pass; neither = Fail;
+ * anything else = Check.
+ */
+export function evaluateLightChecks(checks: LightChecks, sendFailed: boolean): TestOutcome {
+  if (sendFailed) return 'fail'
+  if (checks.colourMatched === null || checks.restoredBlue === null) return 'check'
+  if (checks.colourMatched && checks.restoredBlue) return 'pass'
+  if (!checks.colourMatched && !checks.restoredBlue) return 'fail'
+  return 'check'
 }

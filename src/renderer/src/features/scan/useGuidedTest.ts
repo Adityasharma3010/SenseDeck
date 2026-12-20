@@ -16,9 +16,9 @@ import {
   canRecordStep,
   computeOutcome,
   createGuidedTestRun,
-  effectDefinitions,
   evaluateBluetoothCheck,
   isBluetoothUnavailableStep,
+  isOutputRecordable,
   samePartStates,
   stepInputsChanged,
   type ActiveRun,
@@ -28,11 +28,12 @@ import {
   type OutputStepId
 } from './guidedStepLogic'
 import {
-  LIGHT_EFFECTS,
-  RUMBLE_EFFECTS,
-  RUMBLE_TEST_INTENSITY,
-  type OutputConfirm,
-  type OutputEffectId
+  lightPayloadFor,
+  rumblePayloadFor,
+  type LightChecks,
+  type MotorCheck,
+  type RumbleChecks,
+  type RumbleTarget
 } from './outputTests'
 import { BLUETOOTH_CHECK_ITEMS, type BluetoothCheckItemId } from './bluetoothCheck'
 import {
@@ -59,10 +60,18 @@ export interface GuidedTestApi {
   skipStep(): void
   redoStep(): void
   closeStep(): void
-  /** Output steps: send one effect through the main output service. */
-  runOutputEffect(effectId: OutputEffectId): void
-  /** Output steps: record the user's confirmation for one effect. */
-  confirmOutputEffect(effectId: OutputEffectId, confirm: OutputConfirm): void
+  /** Rumble panel: send the sliders' values to left, right or both motors. */
+  sendRumble(target: RumbleTarget, left: number, right: number, durationMs: number): void
+  /** Rumble panel: set one motor's checkbox. */
+  setRumbleCheck(side: 'left' | 'right', check: MotorCheck): void
+  /** Lightbar panel: send an RGB colour for durationMs. */
+  sendLightbar(r: number, g: number, b: number, durationMs: number): void
+  /** Lightbar panel: set a confirmation checkbox. */
+  setLightCheck(key: keyof LightChecks, value: boolean): void
+  /** Lightbar panel: restore the default blue through stopAll. */
+  restoreBlue(): void
+  /** Output panels: stop all output through the main service. */
+  stopOutputNow(): void
   /** Bluetooth check: toggle one manual item. */
   toggleBluetoothItem(itemId: BluetoothCheckItemId): void
 }
@@ -137,6 +146,10 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     const api = outputApi()
     if (!api) return
     const run = runRef.current
+    if (run && (run.stepId === 'rumble' || run.stepId === 'lights')) {
+      run.output.sending = null
+      run.output.sendingTarget = null
+    }
     void restoreLightbar(api).then((result) => {
       if (!run || runRef.current !== run) return
       run.output.restoreOk = Boolean(result && result.ok)
@@ -151,6 +164,7 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     if (!run || phaseRef.current === 'recorded' || run.interrupted) return
     run.interrupted = true
     run.output.sending = null
+    run.output.sendingTarget = null
     if (phaseRef.current === 'running') {
       setPhase('awaiting-user')
     }
@@ -365,6 +379,8 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
       isBluetoothUnavailableStep(run.stepId) &&
       isReportModeUnresolved(run.transport, run.reportMode)
     const outputStep = run.stepId === 'rumble' || run.stepId === 'lights'
+    // Manual panels: Record needs the send/checkbox gates (or a send failure).
+    if (outputStep && !isOutputRecordable(run)) return
     if (
       !canRecordStep(
         run.stepId,
@@ -412,105 +428,155 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     setPartStates((prev) => (Object.keys(prev).length === 0 ? prev : {}))
   }, [setPhase, stopOutput])
 
-  const runOutputEffect = useCallback(
-    (effectId: OutputEffectId): void => {
+  const sendRumble = useCallback(
+    (target: RumbleTarget, left: number, right: number, durationMs: number): void => {
       const run = runRef.current
-      if (!run || (run.stepId !== 'rumble' && run.stepId !== 'lights')) return
+      if (!run || run.stepId !== 'rumble') return
       if (phaseRef.current !== 'running' || run.interrupted) return
       const snap = latestSnapshotRef.current
-      if (!snap.connected) return
       const api = outputApi()
+      const payload = rumblePayloadFor(target, left, right, durationMs)
       const seq = ++outputSeqRef.current
-      run.output.sending = effectId
+      run.output.sending = 'rumble'
+      run.output.sendingTarget = target
       run.output.errorReason = null
       commit(true)
-      if (!api) {
-        run.output.sent[effectId] = false
-        run.output.errorReason = 'not-connected'
+
+      const fail = (reason: string): void => {
         run.output.sending = null
+        run.output.sendingTarget = null
+        run.output.errorReason = reason
+        run.complete = isOutputRecordable(run)
         commit(true)
+      }
+      if (!snap.connected || !api) {
+        fail('not-connected')
         return
       }
-
       const finish = (result: OutputResult | null): void => {
         const current = runRef.current
         if (!current || current !== run || seq !== outputSeqRef.current) return
         const ok = Boolean(result && result.ok)
-        current.output.sent[effectId] = ok
-        if (!ok) current.output.errorReason = result?.reason ?? 'error'
-        if (current.stepId === 'lights') {
-          // Restore-to-blue after the colour's own duration, on every exit path.
-          const duration = effectId.startsWith('light-')
-            ? effectDuration(effectId)
-            : 1000
-          clearRestoreTimer()
-          restoreTimerRef.current = setTimeout(() => {
-            restoreTimerRef.current = null
-            const still = runRef.current
-            if (!still || still !== run) return
-            const restoreApi = outputApi()
-            void restoreLightbar(restoreApi).then((restoreResult) => {
-              const after = runRef.current
-              if (!after || after !== run) return
-              after.output.restoreOk = Boolean(restoreResult && restoreResult.ok)
-              commit(true)
-            })
-          }, duration + 50)
-        }
-        if (!ok && current.output.sending === effectId) current.output.sending = null
-        if (ok && current.output.sending === effectId) current.output.sending = null
-        commit(true)
-      }
-
-      if (run.stepId === 'rumble') {
-        const def = RUMBLE_EFFECTS.find((effect) => effect.id === effectId)
-        if (!def) {
-          run.output.sending = null
+        current.output.sending = null
+        current.output.sendingTarget = null
+        if (!ok) {
+          current.output.errorReason = result?.reason ?? 'error'
+          current.complete = isOutputRecordable(current)
           commit(true)
           return
         }
-        const intensity = RUMBLE_TEST_INTENSITY
-        const payload =
-          effectId === 'rumble-left'
-            ? { left: intensity, right: 0, durationMs: def.durationMs }
-            : { left: 0, right: intensity, durationMs: def.durationMs }
-        void api
-          .rumble(payload)
-          .then((result) => finish(result))
-          .catch(() => finish({ ok: false, reason: 'error' }))
-        return
-      }
-
-      const def = LIGHT_EFFECTS.find((effect) => effect.id === effectId)
-      if (!def || !def.rgb) {
-        run.output.sending = null
+        current.output.rumbleSendCount += 1
+        if (target === 'left' || target === 'both') current.output.rumbleLeftSends += 1
+        if (target === 'right' || target === 'both') current.output.rumbleRightSends += 1
+        current.output.lastRumble = payload
+        current.complete = isOutputRecordable(current)
         commit(true)
-        return
       }
       void api
-        .lightbar({ r: def.rgb.r, g: def.rgb.g, b: def.rgb.b, durationMs: def.durationMs })
+        .rumble(payload)
+        .then((result) => finish(result))
+        .catch(() => finish({ ok: false, reason: 'error' }))
+    },
+    [commit]
+  )
+
+  const setRumbleCheck = useCallback(
+    (side: 'left' | 'right', check: MotorCheck): void => {
+      const run = runRef.current
+      if (!run || run.stepId !== 'rumble') return
+      if (phaseRef.current === 'recorded') return
+      const next: RumbleChecks = { ...run.output.rumbleChecks, [side]: check }
+      run.output.rumbleChecks = next
+      run.complete = isOutputRecordable(run)
+      commit(true)
+    },
+    [commit]
+  )
+
+  const sendLightbar = useCallback(
+    (r: number, g: number, b: number, durationMs: number): void => {
+      const run = runRef.current
+      if (!run || run.stepId !== 'lights') return
+      if (phaseRef.current !== 'running' || run.interrupted) return
+      const snap = latestSnapshotRef.current
+      const api = outputApi()
+      const payload = lightPayloadFor(r, g, b, durationMs)
+      const seq = ++outputSeqRef.current
+      run.output.sending = 'lightbar'
+      run.output.errorReason = null
+      clearRestoreTimer()
+      commit(true)
+
+      const fail = (reason: string): void => {
+        run.output.sending = null
+        run.output.errorReason = reason
+        run.complete = isOutputRecordable(run)
+        commit(true)
+      }
+      if (!snap.connected || !api) {
+        fail('not-connected')
+        return
+      }
+      const finish = (result: OutputResult | null): void => {
+        const current = runRef.current
+        if (!current || current !== run || seq !== outputSeqRef.current) return
+        const ok = Boolean(result && result.ok)
+        current.output.sending = null
+        if (!ok) {
+          current.output.errorReason = result?.reason ?? 'error'
+          current.complete = isOutputRecordable(current)
+          commit(true)
+          return
+        }
+        current.output.lightSendCount += 1
+        current.output.lastLight = payload
+        current.complete = isOutputRecordable(current)
+        // Restore-to-blue when the duration ends; Stop/Restore/exit paths also stopAll.
+        restoreTimerRef.current = setTimeout(() => {
+          restoreTimerRef.current = null
+          const still = runRef.current
+          if (!still || still !== run) return
+          void restoreLightbar(outputApi()).then((restoreResult) => {
+            const after = runRef.current
+            if (!after || after !== run) return
+            after.output.restoreOk = Boolean(restoreResult && restoreResult.ok)
+            commit(true)
+          })
+        }, payload.durationMs + 50)
+        commit(true)
+      }
+      void api
+        .lightbar(payload)
         .then((result) => finish(result))
         .catch(() => finish({ ok: false, reason: 'error' }))
     },
     [clearRestoreTimer, commit]
   )
 
-  const confirmOutputEffect = useCallback(
-    (effectId: OutputEffectId, confirm: OutputConfirm): void => {
+  const setLightCheck = useCallback(
+    (key: keyof LightChecks, value: boolean): void => {
       const run = runRef.current
-      if (!run || (run.stepId !== 'rumble' && run.stepId !== 'lights')) return
-      if (phaseRef.current !== 'running' || run.interrupted) return
-      run.output.confirmations[effectId] = confirm
-      const effects = effectDefinitions(run.stepId)
-      const allConfirmed = effects.every((effect) => run.output.confirmations[effect.id] !== undefined)
-      if (allConfirmed) {
-        run.complete = true
-        setPhase('awaiting-user')
-      }
+      if (!run || run.stepId !== 'lights') return
+      if (phaseRef.current === 'recorded') return
+      run.output.lightChecks = { ...run.output.lightChecks, [key]: value }
+      run.complete = isOutputRecordable(run)
       commit(true)
     },
-    [commit, setPhase]
+    [commit]
   )
+
+  const restoreBlue = useCallback((): void => {
+    const run = runRef.current
+    if (!run || (run.stepId !== 'rumble' && run.stepId !== 'lights')) return
+    if (phaseRef.current === 'recorded') return
+    stopOutput()
+  }, [stopOutput])
+
+  const stopOutputNow = useCallback((): void => {
+    const run = runRef.current
+    if (!run || (run.stepId !== 'rumble' && run.stepId !== 'lights')) return
+    stopOutput()
+  }, [stopOutput])
 
   const toggleBluetoothItem = useCallback(
     (itemId: BluetoothCheckItemId): void => {
@@ -560,17 +626,15 @@ export function useGuidedTest(snapshot: ControllerSnapshot): GuidedTestApi {
     skipStep,
     redoStep,
     closeStep,
-    runOutputEffect,
-    confirmOutputEffect,
+    sendRumble,
+    setRumbleCheck,
+    sendLightbar,
+    setLightCheck,
+    restoreBlue,
+    stopOutputNow,
     toggleBluetoothItem
   }
 }
 
-function effectDuration(effectId: OutputEffectId): number {
-  return effectId === 'light-red' || effectId === 'light-green' || effectId === 'light-blue'
-    ? LIGHT_EFFECTS.find((effect) => effect.id === effectId)?.durationMs ?? 1000
-    : RUMBLE_EFFECTS.find((effect) => effect.id === effectId)?.durationMs ?? 1000
-}
-
-export { effectDefinitions, evaluateBluetoothCheck, BLUETOOTH_CHECK_ITEMS }
+export { evaluateBluetoothCheck, BLUETOOTH_CHECK_ITEMS }
 export type { OutputStepId }

@@ -11,7 +11,6 @@ import {
 } from '../../../../shared/guidedTest'
 import { TEST_STEP_IDS } from '../../../../shared/guidedTest'
 import { LIGHTBAR_MAX_MS, RUMBLE_MAX_MS } from '../../../../shared/output'
-import { RUMBLE_TEST_INTENSITY, RUMBLE_EFFECT_MS, LIGHT_EFFECT_MS } from './outputTests'
 import { BLUETOOTH_CHECK_ITEMS } from './bluetoothCheck'
 import { DRIFT_MOVE_TOLERANCE, STICK_DRIFT_SAMPLE_MS } from './measurements'
 
@@ -48,9 +47,9 @@ function ruleText(stepId: TestStepId): string {
     case 'gyro':
       return `Pass every axis ≥ ${GYRO_THRESHOLDS.pass.axisPeakMin.toFixed(2)} & both tilt ranges ≥ ${TILT_RANGE_THRESHOLDS.pass.rangeMin.toFixed(2)} rad; Check every axis ≥ ${GYRO_THRESHOLDS.check.axisPeakMin.toFixed(2)} & both tilts ≥ ${TILT_RANGE_THRESHOLDS.check.rangeMin.toFixed(2)} rad`
     case 'rumble':
-      return `Both motors felt = Pass, unsure/partial = Check, none = Fail (${Math.round(RUMBLE_TEST_INTENSITY * 100)}%, ${RUMBLE_EFFECT_MS} ms each; max ${RUMBLE_MAX_MS} ms)`
+      return `Pass = both motors felt, Check = one motor felt or unsure, Fail = neither felt or send failed (manual panel; max ${RUMBLE_MAX_MS} ms)`
     case 'lights':
-      return `Red, green, blue seen = Pass, unsure/partial = Check, none = Fail (${LIGHT_EFFECT_MS} ms each; max ${LIGHTBAR_MAX_MS} ms); restored to blue`
+      return `Pass = colour matched and restored to blue, Check = one confirmed or unsure, Fail = neither confirmed or send failed (manual panel; max ${LIGHTBAR_MAX_MS} ms)`
     case 'bluetooth-check':
       return `Pass when all ${BLUETOOTH_CHECK_ITEMS.length} manual checks are ticked; Check if some not; Skipped if skipped`
     case 'buttons':
@@ -70,12 +69,46 @@ function reportModeText(reportMode: TestStepResult['reportMode']): string {
   return '—'
 }
 
+function formatMeasuredValue(value: unknown): string {
+  return value === null || value === undefined
+    ? '—'
+    : typeof value === 'boolean'
+      ? value ? 'Yes' : 'No'
+      : String(value)
+}
+
 function measuredRows(result: TestStepResult): Array<[string, string]> {
-  const entries = Object.entries(result.measured)
-  return entries.map(([key, value]) => [
-    key,
-    value === null ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
-  ])
+  const m = result.measured
+  if (result.stepId === 'rumble') {
+    const pct = (v: unknown): string => (typeof v === 'number' ? `${Math.round(v * 100)}%` : '—')
+    return [
+      ['Sends left', formatMeasuredValue(m.leftSends)],
+      ['Sends right', formatMeasuredValue(m.rightSends)],
+      ['Send count', formatMeasuredValue(m.sendCount)],
+      ['Last left', pct(m.lastLeft)],
+      ['Last right', pct(m.lastRight)],
+      ['Last duration', m.lastDurationMs === null || m.lastDurationMs === undefined ? '—' : `${m.lastDurationMs} ms`],
+      ['Left motor felt', formatMeasuredValue(m.leftFelt)],
+      ['Right motor felt', formatMeasuredValue(m.rightFelt)],
+      ['Send failed', m.error === true ? 'Yes' : 'No']
+    ]
+  }
+  if (result.stepId === 'lights') {
+    const rgb =
+      typeof m.lastR === 'number' && typeof m.lastG === 'number' && typeof m.lastB === 'number'
+        ? `rgb(${m.lastR}, ${m.lastG}, ${m.lastB})`
+        : '—'
+    return [
+      ['Send count', formatMeasuredValue(m.sendCount)],
+      ['Last colour', rgb],
+      ['Last duration', m.lastDurationMs === null || m.lastDurationMs === undefined ? '—' : `${m.lastDurationMs} ms`],
+      ['Colour matched', formatMeasuredValue(m.colourMatched)],
+      ['Restored to blue', formatMeasuredValue(m.restoredBlue)],
+      ['Restore ok', formatMeasuredValue(m.restoreOk)],
+      ['Send failed', m.error === true ? 'Yes' : 'No']
+    ]
+  }
+  return Object.entries(m).map(([key, value]) => [key, formatMeasuredValue(value)])
 }
 
 function sideOk(value: boolean | null): string {

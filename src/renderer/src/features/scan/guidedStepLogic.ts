@@ -58,15 +58,14 @@ import {
 } from './measurements'
 import type { ControllerPartId, PartState, PartStateMap } from './partStates'
 import {
-  LIGHT_EFFECTS,
-  RUMBLE_EFFECTS,
-  RUMBLE_TEST_INTENSITY,
-  confirmationValue,
-  effectDefinitions,
-  evaluateOutputConfirmations,
-  type OutputConfirm,
-  type OutputConfirmations,
-  type OutputEffectId
+  evaluateLightChecks,
+  evaluateRumbleChecks,
+  type LightChecks,
+  type LightSentValues,
+  type MotorCheck,
+  type RumbleChecks,
+  type RumbleSentValues,
+  type RumbleTarget
 } from './outputTests'
 import {
   BLUETOOTH_CHECK_ITEMS,
@@ -99,15 +98,26 @@ export const MEASURED_STEP_IDS: readonly MeasuredStepId[] = [
 
 export type OutputStepId = 'rumble' | 'lights'
 
+/** Manual control panel state for rumble and lightbar steps. */
 export interface OutputRunState {
-  confirmations: OutputConfirmations
-  /** Per-effect last send result; undefined = not attempted. */
-  sent: Partial<Record<OutputEffectId, boolean>>
-  sending: OutputEffectId | null
+  /** In-flight send kind, if any. */
+  sending: 'rumble' | 'lightbar' | null
+  /** Motor(s) targeted by the in-flight rumble send (for X-ray part state). */
+  sendingTarget: RumbleTarget | null
   /** Last send failure reason, e.g. 'not-connected'. */
   errorReason: string | null
-  /** True when restore-to-blue succeeded after sequence/exit. */
+  /** True when restore-to-blue succeeded after the last stop/exit. */
   restoreOk: boolean | null
+  // Rumble
+  rumbleLeftSends: number
+  rumbleRightSends: number
+  rumbleSendCount: number
+  lastRumble: RumbleSentValues | null
+  rumbleChecks: RumbleChecks
+  // Lightbar
+  lightSendCount: number
+  lastLight: LightSentValues | null
+  lightChecks: LightChecks
 }
 
 export interface BluetoothRunState {
@@ -121,11 +131,18 @@ export interface BluetoothRunState {
 
 export function createOutputRunState(): OutputRunState {
   return {
-    confirmations: {},
-    sent: {},
     sending: null,
+    sendingTarget: null,
     errorReason: null,
-    restoreOk: null
+    restoreOk: null,
+    rumbleLeftSends: 0,
+    rumbleRightSends: 0,
+    rumbleSendCount: 0,
+    lastRumble: null,
+    rumbleChecks: { left: null, right: null },
+    lightSendCount: 0,
+    lastLight: null,
+    lightChecks: { colourMatched: null, restoredBlue: null }
   }
 }
 
@@ -204,16 +221,25 @@ export interface GuidedLiveView {
   }
   outputs?: {
     stepId: OutputStepId
-    effects: Array<{
-      id: OutputEffectId
-      label: string
-      sent: boolean | undefined
-      confirmation: OutputConfirm | undefined
-    }>
     errorReason: string | null
     restoreOk: boolean | null
+    sending: 'rumble' | 'lightbar' | null
     outcome: TestOutcome
     bluetoothNote: boolean
+    /** True when Record is allowed (see isOutputRecordable). */
+    recordable: boolean
+    rumble?: {
+      leftSends: number
+      rightSends: number
+      sendCount: number
+      last: RumbleSentValues | null
+      checks: RumbleChecks
+    }
+    light?: {
+      sendCount: number
+      last: LightSentValues | null
+      checks: LightChecks
+    }
   }
   bluetooth?: {
     streaming: { buttons: boolean; touchpadSurface: boolean; motion: boolean }
@@ -463,11 +489,11 @@ export function buildGuidedPartStates(run: ActiveRun, phase: GuidedPhase): PartS
   }
 
   if (run.stepId === 'rumble') {
-    const parts: Array<['rumble-left' | 'rumble-right', ControllerPartId]> = [
-      ['rumble-left', 'left-grip'],
-      ['rumble-right', 'right-grip']
+    const parts: Array<['left' | 'right', ControllerPartId]> = [
+      ['left', 'left-grip'],
+      ['right', 'right-grip']
     ]
-    for (const [effectId, partId] of parts) {
+    for (const [side, partId] of parts) {
       if (skipped) {
         setPart(map, partId, 'skipped')
         continue
@@ -475,13 +501,16 @@ export function buildGuidedPartStates(run: ActiveRun, phase: GuidedPhase): PartS
       if (recorded && run.outcome !== null) {
         const state = partStateForOutcome(run.outcome)
         if (state) setPart(map, partId, state)
-      } else if (run.output.sending === effectId) {
+      } else if (
+        run.output.sending === 'rumble' &&
+        (run.output.sendingTarget === 'both' || run.output.sendingTarget === side)
+      ) {
         setPart(map, partId, 'active')
       } else {
-        const confirm = run.output.confirmations[effectId]
-        if (confirm === 'yes') setPart(map, partId, 'pass')
-        else if (confirm === 'no') setPart(map, partId, 'fail')
-        else if (confirm === 'unsure') setPart(map, partId, 'check')
+        const check = run.output.rumbleChecks[side]
+        if (check === 'felt') setPart(map, partId, 'pass')
+        else if (check === 'not-felt') setPart(map, partId, 'fail')
+        else if (check === 'unsure') setPart(map, partId, 'check')
       }
     }
     return map
@@ -496,15 +525,13 @@ export function buildGuidedPartStates(run: ActiveRun, phase: GuidedPhase): PartS
     if (recorded && run.outcome !== null) {
       const state = partStateForOutcome(run.outcome)
       if (state) setPart(map, part, state)
-    } else if (run.output.sending !== null) {
+    } else if (run.output.sending === 'lightbar') {
       setPart(map, part, 'active')
     } else {
-      const confirms = LIGHT_EFFECTS.map((effect) => run.output.confirmations[effect.id])
-      if (confirms.every((value) => value === 'yes')) setPart(map, part, 'pass')
-      else if (confirms.every((value) => value === 'no')) setPart(map, part, 'fail')
-      else if (confirms.some((value) => value === 'yes' || value === 'unsure' || value === 'no')) {
-        setPart(map, part, 'check')
-      }
+      const { colourMatched, restoredBlue } = run.output.lightChecks
+      if (colourMatched === true && restoredBlue === true) setPart(map, part, 'pass')
+      else if (colourMatched === false && restoredBlue === false) setPart(map, part, 'fail')
+      else if (colourMatched !== null || restoredBlue !== null) setPart(map, part, 'check')
     }
     return map
   }
@@ -659,21 +686,34 @@ export function buildGuidedLive(run: ActiveRun, phase: GuidedPhase): GuidedLiveV
   }
 
   if (run.stepId === 'rumble' || run.stepId === 'lights') {
-    const effects = effectDefinitions(run.stepId).map((effect) => ({
-      id: effect.id,
-      label: effect.label,
-      sent: effect.id in run.output.sent ? run.output.sent[effect.id] : undefined,
-      confirmation: run.output.confirmations[effect.id]
-    }))
     return {
       ...base,
+      complete: run.complete,
       outputs: {
         stepId: run.stepId,
-        effects,
         errorReason: run.output.errorReason,
         restoreOk: run.output.restoreOk,
+        sending: run.output.sending,
         outcome: computeOutcome(run),
-        bluetoothNote: run.transport === 'bluetooth'
+        bluetoothNote: run.transport === 'bluetooth',
+        recordable: isOutputRecordable(run),
+        ...(run.stepId === 'rumble'
+          ? {
+              rumble: {
+                leftSends: run.output.rumbleLeftSends,
+                rightSends: run.output.rumbleRightSends,
+                sendCount: run.output.rumbleSendCount,
+                last: run.output.lastRumble ? { ...run.output.lastRumble } : null,
+                checks: { ...run.output.rumbleChecks }
+              }
+            }
+          : {
+              light: {
+                sendCount: run.output.lightSendCount,
+                last: run.output.lastLight ? { ...run.output.lastLight } : null,
+                checks: { ...run.output.lightChecks }
+              }
+            })
       }
     }
   }
@@ -705,6 +745,12 @@ export function samePartStates(a: PartStateMap, b: PartStateMap): boolean {
     if (!same(a[key], b[key])) return false
   }
   return true
+}
+
+function checkToMeasured(check: MotorCheck | null): boolean | null {
+  if (check === 'felt') return true
+  if (check === 'not-felt') return false
+  return null
 }
 
 export function snapshotMeasured(run: ActiveRun): TestMeasuredValues {
@@ -769,20 +815,34 @@ export function snapshotMeasured(run: ActiveRun): TestMeasuredValues {
       motionAvailable: run.gyro.motionAvailable
     }
   }
-  if (run.stepId === 'rumble' || run.stepId === 'lights') {
-    const measured: TestMeasuredValues = {
-      intensity: run.stepId === 'rumble' ? RUMBLE_TEST_INTENSITY : null,
-      results: null
+  if (run.stepId === 'rumble') {
+    const last = run.output.lastRumble
+    const round = (value: number): number => Math.round(value * 1000) / 1000
+    return {
+      leftSends: run.output.rumbleLeftSends,
+      rightSends: run.output.rumbleRightSends,
+      sendCount: run.output.rumbleSendCount,
+      lastLeft: last ? round(last.left) : null,
+      lastRight: last ? round(last.right) : null,
+      lastDurationMs: last ? last.durationMs : null,
+      leftFelt: checkToMeasured(run.output.rumbleChecks.left),
+      rightFelt: checkToMeasured(run.output.rumbleChecks.right),
+      error: run.output.errorReason !== null
     }
-    for (const effect of effectDefinitions(run.stepId)) {
-      measured[`${effect.id}Confirm`] =
-        confirmationValue(run.output.confirmations[effect.id]) === null
-          ? null
-          : run.output.confirmations[effect.id] === 'yes'
+  }
+  if (run.stepId === 'lights') {
+    const last = run.output.lastLight
+    return {
+      sendCount: run.output.lightSendCount,
+      lastR: last ? last.r : null,
+      lastG: last ? last.g : null,
+      lastB: last ? last.b : null,
+      lastDurationMs: last ? last.durationMs : null,
+      colourMatched: run.output.lightChecks.colourMatched,
+      restoredBlue: run.output.lightChecks.restoredBlue,
+      restoreOk: run.output.restoreOk,
+      error: run.output.errorReason !== null
     }
-    measured.restoreOk = run.output.restoreOk
-    measured.error = run.output.errorReason !== null
-    return measured
   }
   // bluetooth-check
   const measured: TestMeasuredValues = {
@@ -796,16 +856,34 @@ export function snapshotMeasured(run: ActiveRun): TestMeasuredValues {
   return measured
 }
 
-/** Outcome for output steps: app failure (send refused) forces Fail regardless of confirms. */
+/**
+ * Record gating for the manual output panels. A send failure always allows
+ * Record (so the Fail can be stored). Rumble needs at least one send per motor
+ * and both checkboxes answered; lightbar needs at least one send.
+ */
+export function isOutputRecordable(run: ActiveRun): boolean {
+  if (run.stepId !== 'rumble' && run.stepId !== 'lights') return false
+  if (run.output.errorReason !== null) return true
+  if (run.stepId === 'rumble') {
+    const checks = run.output.rumbleChecks
+    return (
+      run.output.rumbleLeftSends >= 1 &&
+      run.output.rumbleRightSends >= 1 &&
+      checks.left !== null &&
+      checks.right !== null
+    )
+  }
+  return run.output.lightSendCount >= 1
+}
+
+/** Outcome for output steps: a send failure forces Fail regardless of checkboxes. */
 export function evaluateOutputRun(run: ActiveRun): TestOutcome {
   if (run.stepId !== 'rumble' && run.stepId !== 'lights') return 'fail'
-  const effects = effectDefinitions(run.stepId)
-  const anyFailed = effects.some((effect) => run.output.sent[effect.id] === false)
-  if (anyFailed || run.output.errorReason !== null) return 'fail'
-  return evaluateOutputConfirmations(
-    effects.map((effect) => effect.id),
-    run.output.confirmations
-  )
+  const sendFailed = run.output.errorReason !== null
+  if (run.stepId === 'rumble') {
+    return evaluateRumbleChecks(run.output.rumbleChecks, sendFailed)
+  }
+  return evaluateLightChecks(run.output.lightChecks, sendFailed)
 }
 
 export function computeOutcome(run: ActiveRun): TestOutcome {
@@ -834,8 +912,7 @@ export function computeOutcome(run: ActiveRun): TestOutcome {
 
 export function buildResult(run: ActiveRun, outcome: TestOutcome): TestStepResult {
   if (run.stepId === 'rumble' || run.stepId === 'lights') {
-    const effects = effectDefinitions(run.stepId)
-    const anySendFailed = effects.some((effect) => run.output.sent[effect.id] === false)
+    const anySendFailed = run.output.errorReason !== null
     const hardware: HardwareResultShape = anySendFailed
       ? { evidence: 'user-confirmed', ok: null }
       : {
@@ -1048,9 +1125,6 @@ export function stepInputsChanged(
 export {
   canRecordStep,
   DRIFT_MOVE_TOLERANCE,
-  RUMBLE_EFFECTS,
-  LIGHT_EFFECTS,
-  effectDefinitions,
   evaluateBluetoothCheck,
   BLUETOOTH_CHECK_ITEMS
 }
