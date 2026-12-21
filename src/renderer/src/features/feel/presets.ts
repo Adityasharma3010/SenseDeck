@@ -6,12 +6,20 @@ export interface TriggerSetting {
   values: FieldValues
 }
 
+export interface PresetRumble {
+  left: number
+  right: number
+  durationMs: number
+}
+
 export interface FeelPreset {
   id: string
   name: string
   builtIn: boolean
   left: TriggerSetting
   right: TriggerSetting
+  /** Session presets only: built-in trigger presets leave rumble untouched. */
+  rumble?: PresetRumble
 }
 
 function both(mode: TriggerEffectMode, values: FieldValues): { left: TriggerSetting; right: TriggerSetting } {
@@ -109,15 +117,21 @@ export function getSessionPresets(): readonly FeelPreset[] {
   return sessionPresets
 }
 
-/** Adds a copied preset to the session list and returns the new list. */
-export function addSessionPreset(name: string, left: TriggerSetting, right: TriggerSetting): FeelPreset[] {
+/** Adds a copied preset (triggers + rumble) to the session list. */
+export function addSessionPreset(
+  name: string,
+  left: TriggerSetting,
+  right: TriggerSetting,
+  rumble: PresetRumble
+): FeelPreset[] {
   sessionCounter += 1
   const preset: FeelPreset = {
     id: `session-${sessionCounter}`,
     name,
     builtIn: false,
     left: { mode: left.mode, values: { ...left.values } },
-    right: { mode: right.mode, values: { ...right.values } }
+    right: { mode: right.mode, values: { ...right.values } },
+    rumble: { left: rumble.left, right: rumble.right, durationMs: rumble.durationMs }
   }
   sessionPresets = [...sessionPresets, preset]
   return sessionPresets

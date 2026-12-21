@@ -394,13 +394,20 @@ export class ControllerOutputService {
 
   /**
    * The library reports a failed HID write asynchronously (hid.on('error')).
-   * Drop any rumble/pattern so no later pattern step can be queued.
+   * Drop any rumble/pattern so no later pattern step can be queued, and zero
+   * the stored intensities. Those calls only store values; nothing here
+   * queues a HID command, so a failing write cannot restart the error loop.
+   * The library's 30 Hz loop then sends setRumble(0, 0) for its fade tail
+   * (at most 15 ticks) and one releaseRumble, then goes quiet; the firmware
+   * also stops rumble by itself 5 s after the last rumble report.
    */
   handleRumbleWriteError(): void {
     this.cancelRumble()
     this.rumbleState = null
     const controller = this.link.getController()
-    if (controller) this.zeroAndReleaseRumble(controller)
+    if (!controller) return
+    this.tryCall('rumble zero', () => controller.left.rumble(0))
+    this.tryCall('rumble zero', () => controller.right.rumble(0))
   }
 
   handleLightbar(payload: unknown): OutputResult {

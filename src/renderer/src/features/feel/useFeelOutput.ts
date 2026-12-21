@@ -98,11 +98,21 @@ export function useFeelOutput(connected: boolean): FeelOutput {
   })
   const modesRef = useRef(modes)
   modesRef.current = modes
-  const genRef = useRef(0)
+  // Per-side Apply tokens: a Reset on one side must not drop the other
+  // side's in-flight Apply. Stop all, blur, hide, disconnect and unmount
+  // invalidate both.
+  const genRef = useRef<Record<TriggerSide, number>>({ left: 0, right: 0 })
   const mountedRef = useRef(true)
 
-  const invalidate = useCallback((): void => {
-    genRef.current += 1
+  const invalidate = useCallback((side?: TriggerSide): void => {
+    if (side) {
+      genRef.current = { ...genRef.current, [side]: genRef.current[side] + 1 }
+    } else {
+      genRef.current = {
+        left: genRef.current.left + 1,
+        right: genRef.current.right + 1
+      }
+    }
   }, [])
 
   const clearSent = useCallback((side?: TriggerSide): void => {
@@ -189,11 +199,12 @@ export function useFeelOutput(connected: boolean): FeelOutput {
         side,
         ...buildTriggerParams(mode, valuesRef.current[side])
       }
-      const token = ++genRef.current
+      const token = genRef.current[side] + 1
+      genRef.current = { ...genRef.current, [side]: token }
       void api
         .triggerSet(params)
         .then((result) => {
-          if (!mountedRef.current || token !== genRef.current) return
+          if (!mountedRef.current || token !== genRef.current[side]) return
           if (result.ok) {
             setSent((prev) => ({
               ...prev,
@@ -211,7 +222,7 @@ export function useFeelOutput(connected: boolean): FeelOutput {
           }
         })
         .catch(() => {
-          if (!mountedRef.current || token !== genRef.current) return
+          if (!mountedRef.current || token !== genRef.current[side]) return
           setSent((prev) => ({
             ...prev,
             [side]: { mode: params.effect, text: 'Not applied', failed: 'error' }
@@ -223,7 +234,7 @@ export function useFeelOutput(connected: boolean): FeelOutput {
 
   const reset = useCallback(
     (side: TriggerSide): void => {
-      invalidate()
+      invalidate(side)
       clearSent(side)
       void outputApi()?.triggerReset({ side })
     },

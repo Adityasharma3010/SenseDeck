@@ -6,7 +6,7 @@ gets built early.
 
 ---
 
-## Current status (Phases 1–3 done; UI redesign + PDF export; Phase 3.5 next)
+## Current status (Phases 1–3.5 done; UI redesign + PDF export; Phase 4 next)
 
 **Done**
 - Proof gate passed over USB and Bluetooth: Electron main loads node-hid and
@@ -274,8 +274,35 @@ gets built early.
     `weapon`, `bow`, `galloping`, `vibration`, `machine`), per-trigger
     `triggerReset` (`left` / `right` / `both`) and `stopAll` resetting both
     triggers to Off are implemented, validated/clamped and exposed through
-    typed preload/IPC (`triggerSet`, `triggerReset`, `stopAll`). There is **no
-    UI yet** for trigger effects or trigger reset.
+    typed preload/IPC (`triggerSet`, `triggerReset`, `stopAll`).
+- Phase 3.5 Feel — done and verified on hardware; on `feat/cinematic-motion`
+  (committed; not pushed). Typecheck and production build pass.
+  - New Feel dock page (`features/feel/`) reusing the Scan hangar look; shared
+    shell/head/buttons/stage/X-ray/HUD-slot CSS moved out of `scan.css` into
+    `styles/hangar-panels.css` (Scan unchanged).
+  - Trigger controls for L2 and R2: mode dropdown with all 7 modes, sliders
+    only for the fields that mode uses (ranges from `src/shared/output.ts`),
+    Apply, Reset, Reset both, Stop all. Sliders write to refs; Apply sends one
+    intent. `triggerConfig.ts` mirrors main's clamping so the "sent" readout
+    shows the values main applies (the IPC contract stays `{ ok, reason }`).
+  - Live feedback: `--l2-pull` / `--r2-pull` written to the X-ray graphic host
+    only when changed, pull % via refs, per-side readout (pull, mode, sent
+    params labelled "sent") and a solid applied outline with no filter or
+    transition.
+  - Session-only presets (built-in trigger presets + Save current, in memory,
+    cleared on quit) and built-in rumble presets; loading only fills controls
+    and never sends.
+  - Haptics panel: L/R intensity, duration (500–5000 ms), Play, Stop, and two
+    main-owned pulse patterns (`triple-tap`, `heartbeat`) sent by pattern id
+    over new `rumblePattern` / `rumbleStop` channels. Only one rumble runs at
+    a time; Stop, Stop all, blur, hide, disconnect, leaving the page and async
+    HID write errors cancel the pattern and invalidate late results.
+  - Verified on hardware: **USB** and **Bluetooth** — trigger modes, rumble,
+    both pulse patterns, Stop / Stop all, reset on leave/blur/hide/disconnect;
+    **FPS tier 1** held while using the page; layout eye-checked at
+    **1000×660** and **1200×780** (including Machine with 6 sliders).
+  - Deliberately plain left/right rumble only; no audio-driven HD haptics
+    (see Phase 11).
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
@@ -287,7 +314,8 @@ gets built early.
   Bluetooth verified in full 0x31 report mode for buttons, touchpad, motion,
   rumble, lightbar, and Bluetooth check with disconnect/reconnect. Still
   unverified:
-  - BT output feel (rumble/lightbar feel over Bluetooth).
+  - BT output feel for Scan's rumble/lightbar panels (Feel haptics checked on
+    both transports; Scan's panels still need the same eye/feel check).
   - Reset latency of trigger effects on a fast reconnect.
   - Tier 0.6 drop after a USB/BT switch, if it still happens.
   - Bluetooth limited 0x01 paths are not claimed as hardware-verified.
@@ -322,20 +350,10 @@ gets built early.
   state/observations, result/snapshot building, and full-scan helpers).
 
 **Next step**
-1. Phase 3.5 — Feel (proposed, not started): build the Feel UI once on the
-   existing output service, since the service-side trigger-effect intents are
-   already implemented.
-   - First step: add the Feel trigger-controls panel with L2/R2 mode + per-mode
-     fields, per-trigger Reset, and Stop all, calling the existing preload
-     `triggerSet` / `triggerReset` / `stopAll` channels. Proposed files: new
-     `src/renderer/src/features/feel/FeelPage.tsx` (and `feel.css`), plus
-     `src/renderer/src/app/pages.ts` / `HangarShell.tsx` for panel/page
-     placement (decide whether to place it in Forge or Scan at phase start); no output-service
-     logic changes.
-   - Then: rumble pulse pattern, Feel presets (session-only until
-     electron-store lands in Phase 5), live-preview/safety UI, and hardware
-     tuning (BT output feel, trigger reset latency on fast reconnect).
-2. Hands-on eye check of remaining unverified items above (PDF layout, BT
+1. Phase 4 — Lights (lightbar colour picker and effects; see §8).
+2. Phase 11 — HD haptics (audio-driven), starting with the small USB
+   feasibility test; see §8. No UI until that passes.
+3. Hands-on eye check of remaining unverified items above (PDF layout, Scan BT
    output feel, fast-reconnect trigger reset, transport-switch tier drop) and
    prune the leftover Scan CSS / split `guidedStepLogic.ts` if desired.
 
@@ -387,7 +405,10 @@ instead of a protocol project.
 - No cloud, accounts, telemetry, or paid services.
 - No macOS/Linux build in this plan (architecture stays portable; testing is
   Windows).
-- No audio streaming/playback features (out of scope).
+- No audio streaming/playback features, with one exception: Phase 11 (HD
+  haptics) may play audio to the controller's USB audio device as a haptics
+  signal, gated on a USB feasibility test first; it is not a music/speaker
+  feature and is not available over Bluetooth.
 - No DualSense Edge / FlexStrike support (not supported by the library yet).
 
 **Anti-goals** (a failure even if it "works")
@@ -587,7 +608,7 @@ src/
     controller/
       service.ts             Dualsense lifecycle, event wiring
       snapshot.ts            raw controller → ControllerSnapshot (pure)
-      output.ts              single output service (Phase 3 + trigger intents for Phase 3.5; no Feel UI yet)
+      output.ts              single output service (rumble, patterns, lightbar, triggers, stopAll)
     report.ts                Scan summary PDF validation, HTML template, hidden-window print/save
   preload/
     index.ts                 contextBridge API
@@ -603,7 +624,7 @@ src/
       features/
         bay/                 Phase 1 (Dashboard)
         scan/                Phase 2+ (Test), Phase 3 Guided Full Test
-        feel/                Phase 3.5 (Feel) — manual outputs
+        feel/                Phase 3.5 (Feel) — triggers, haptics, session presets
         forge/               Phase 4 (Lights)
         tools/               Phase 6+
         core/                Phase 9 (Settings)
@@ -834,6 +855,7 @@ Install only when the phase starts; state the reason each time.
 | 8 | matter-js | tilt maze |
 | 9 | electron-store | health history, presets |
 | 10 | electron-builder | Windows installer |
+| 11 | TBD after feasibility test (OS audio output API) | HD haptics audio streaming over USB; do not install until the test passes |
 
 Deliberately absent: react-router (five fixed bays, ~40-line nav model),
 icon library (hand-drawn inline SVG set), date/color/state libraries.
@@ -892,84 +914,38 @@ issues.
 through the single output service in `src/main/controller/` that Phase 3.5
 reuses.
 
-### Phase 3.5 — Feel
-Controller output effects, all manual and user-triggered from a Feel panel or
-scene (placement decided at phase start; no auto-start, no launch default).
-This is the first phase after Phase 3 to write output reports, so it reuses the
-Phase 3 output path: **all output goes through one main-process service in
-`src/main/controller/`** (the service owns the `Dualsense` output calls). The
-renderer sends only typed high-level intents over preload/IPC (set rumble
-intensity, set trigger mode/params, stop all, preset save/load); it never sends
-raw report bytes or HID values. The service validates and clamps every value.
+### Phase 3.5 — Feel — done and verified
+Controller output effects, all manual and user-triggered from the Feel dock
+page (no auto-start, no launch default). **All output goes through one
+main-process service in `src/main/controller/`** (the service owns the
+`Dualsense` output calls). The renderer sends only typed high-level intents
+over preload/IPC (rumble, rumble pattern by id, rumble stop, trigger mode/params,
+trigger reset, stop all); it never sends raw report bytes or HID values. The
+service validates and clamps every value.
 
-**Already done (service side; no Feel UI yet):**
+**Built:**
 - Single output service with validation/clamping and typed preload/IPC:
-  rumble, lightbar (duration cap + restore blue), `stopAll`.
-- Trigger effects for all 7 library modes (`off`, `feedback`, `weapon`, `bow`,
-  `galloping`, `vibration`, `machine`), per-trigger reset
-  (`left` / `right` / `both`), and `stopAll` resetting both triggers to Off.
-- Scan's manual rumble/lightbar panels use the rumble/lightbar/stopAll path;
-  they are Phase 3 Scan controls, not a Feel UI.
-
-**Remaining (Phase 3.5):** Feel UI/panel placement, trigger mode controls and
-per-mode fields, live preview wiring, rumble pulse pattern, presets
-(session-only until electron-store is installed in Phase 5), safety/Stop all
-UI, and hardware tuning (BT output feel, fast-reconnect trigger reset latency).
-The first step is the Feel trigger-controls panel; see Next step in Current
-status.
-
-- **Rumble:** heavy (low-frequency motor) and soft (high-frequency motor), each
-  with an intensity slider (UI 0–100%, written as 0–1), plus a combined test
-  and a short pulse pattern. Library mapping: heavy =
-  `controller.left.rumble(0–1)`, soft = `controller.right.rumble(0–1)`;
-  combined sets both.
-- **Adaptive triggers:** separate for left (L2) and right (R2), each with a
-  mode dropdown:
-  - **Off** → `TriggerEffect.Off`.
-  - **Resistance** → `TriggerEffect.Feedback`: start position (`position` 0–1),
-    strength (`strength` 0–1).
-  - **Trigger (click at a set point)** → `TriggerEffect.Weapon`: start
-    position (`start` 0–1), end position (`end` 0–1, must be after start),
-    strength (`strength` 0–1). The library has no literal "click" mode; the
-    snap point feel is to be verified on hardware (see §4 unverified items).
-  - **Automatic Trigger (rapid repeating)** → `TriggerEffect.Vibration`: start
-    position (`position` 0–1), strength (`amplitude` 0–1), frequency
-    (`frequency` 1–255 Hz). `Vibration` has no end-position field; if an end
-    position or a different repeat feel is wanted, the library's `Galloping` /
-    `Machine` modes are the alternatives — settle this after the phase-start
-    hardware feel check.
-  - Sliders appear only for the active mode, using the fields above (start
-    position, strength, end position, frequency where the effect supports it).
-  - Library modes `Bow`, `Galloping` and `Machine` are already in the output
-    service; include them in the UI dropdown unless we decide to keep the
-    dropdown smaller at phase start.
-- **Live preview:** the existing snapshot/input pipeline is untouched. The
-  on-screen L2/R2 pull visuals and button holds keep updating while any rumble
-  or trigger effect is active.
-- **Presets:** save/load a few named Feel presets (rumble intensities + L2/R2
-  trigger config). Uses `electron-store` only when that package is already
-  installed for Phase 5; otherwise presets live in memory for the session and
-  the UI says so (no fake persistence). Loading a preset only fills the
-  controls; it never starts output until the user triggers it.
-- **Safety and behaviour rules:**
-  - Rumble has a maximum continuous duration (`RUMBLE_MAX_MS`, 5 s) and
-    auto-stops at the cap; the short pulse pattern is also under the cap.
-  - Everything stops and both triggers reset to Off on controller disconnect,
-    window blur/hide, app quit, and a visible **Stop all** button. The stop
-    path sets rumble 0 (and releases rumble mode through the service) and calls
-    `feedback.reset()` on both triggers, so the library's reconnect auto-restore
-    cannot bring an effect back.
-  - Nothing starts automatically or on launch; initial state is rumble 0 and
-    both triggers Off; no default effect; presets never auto-apply.
-  - USB vs Bluetooth: output is slower and less steady over Bluetooth; see the
-    matrix rows in §10.
-  - All output is written only through the one service in
-    `src/main/controller/`; the renderer cannot send raw reports.
-*Check:* each effect (heavy rumble, soft rumble, combined, pulse pattern; L2
-and R2 in every mode) on USB and Bluetooth; live L2/R2 pull visuals and button
-holds while an effect is active; output stops and both triggers reset to Off on
-disconnect, window blur/hide, app quit and Stop all; rumble auto-stops at the
-cap; nothing starts on launch.
+  rumble, rumble pulse patterns (main-owned, started by id), rumble stop,
+  lightbar (duration cap + restore blue), trigger effects for all 7 library
+  modes (`off`, `feedback`, `weapon`, `bow`, `galloping`, `vibration`,
+  `machine`), per-trigger reset (`left` / `right` / `both`) and `stopAll`
+  (resets both triggers to Off, zeroes and releases rumble, restores blue).
+- Feel page (`features/feel/`): trigger controls (L2/R2 mode dropdown, only
+  the active mode's sliders, Apply, Reset, Reset both, Stop all); live
+  `--l2-pull` / `--r2-pull` preview and sent-params readout; session-only
+  presets (built-in trigger presets, Save current, built-in rumble presets;
+  loading only fills controls and never sends); haptics panel (L/R intensity,
+  duration, Play, Stop, Triple tap and Heartbeat patterns). Shared hangar CSS
+  lives in `styles/hangar-panels.css`.
+- Safety: effects persist until reset; Stop, Stop all, blur, hide, disconnect,
+  leaving the page and app quit cancel rumble/patterns and reset triggers; a
+  failed HID write cancels any pattern; late IPC results never revive a
+  cleared readout. Only one rumble runs at a time, including Scan's rumble
+  test.
+- Verified on hardware: USB and Bluetooth (trigger modes, rumble, both
+  patterns, Stop / Stop all, reset on leave/blur/hide/disconnect), FPS tier 1,
+  and layout at 1000×660 and 1200×780.
+- Not built here: audio-driven HD haptics — see Phase 11.
 
 ### Phase 4 — Lights
 Lightbar color picker, static + software-driven effects (breathing, pulse,
@@ -1010,6 +986,41 @@ host sets mute, so this may require a per-app audio approach.
 electron-builder NSIS; asar-unpack native `.node` files; verify on a clean
 machine; code-signing decision left to you.
 
+### Phase 11 — HD haptics (audio-driven)
+Audio-driven haptics through the controller's USB audio device, separate from
+Phase 3.5's plain left/right rumble. **dualsense-ts 6.16.1 does not send audio
+data**: its `audio.js` only enumerates the audio devices and `elements/audio.js`
+only sets volume/routing/mute flags. As far as we know this is **USB only**
+(the DualSense registers as a USB Audio Class device only over USB; no audio
+transport over Bluetooth) and it is **unverified** on Windows/Electron.
+
+**First step — USB feasibility test, no UI:** a small script or main-process
+probe, run over USB, that:
+1. Enumerates Windows audio output devices and finds the DualSense (USB VID
+   `0x054C`, PID `0x0CE6`; label "Wireless Controller").
+2. Opens it for raw PCM output and plays a short low-frequency tone, then a
+   higher-frequency tone.
+3. Checks whether left and right haptic actuators can be driven separately
+   (e.g. left-only and right-only channel tones) and whether the firmware is
+   in rumble mode or audio-haptic mode (a rumble command switches it to rumble
+   and mutes audio haptics until a report without the rumble flags; see §4).
+4. Records what was observed; passes only if device discovery, playback and
+   separate L/R control are confirmed on hardware.
+
+**Safety rules for the test and any later build:**
+- Nothing plays until the user triggers it; no autoplay, no launch default.
+- Fixed short duration cap (same 5 s ceiling as `RUMBLE_MAX_MS`); the stream
+  stops itself at the cap.
+- Stop, Stop all, window blur/hide, disconnect, leaving the page and app quit
+  all stop the audio stream immediately and silence the device; a stream
+  halfway through stops at once with no later buffer queued.
+- The renderer never sends raw audio bytes or device ids; main owns device
+  discovery, stream lifecycle and validation.
+- One output at a time: starting HD haptics cancels any plain rumble/pattern
+  and vice versa; `stopAll` covers both.
+- If the feasibility test fails or is unstable on Windows, stop here and keep
+  Phase 3.5's plain rumble only; do not ship a UI.
+
 ---
 
 ## 9. Battery estimate design (Phase 5)
@@ -1036,11 +1047,11 @@ machine; code-signing decision left to you.
 | Buttons, sticks, triggers | ✓ | ✓ | same input reports |
 | Touchpad, gyro, accel | ✓ | ✓ | |
 | Lightbar, player LEDs, mic LED | ✓ | ✓ | BT output reports slower |
-| Rumble (heavy/soft sliders, combined, pulse pattern) | ✓ | ✓ | manual only; auto-stops at `RUMBLE_MAX_MS`; BT writes slower and less steady |
+| Rumble (heavy/soft sliders, combined, pulse pattern) | ✓ | ✓ | manual only; auto-stops at `RUMBLE_MAX_MS`; BT writes slower and less steady; patterns cancel on every stop path |
 | Adaptive triggers L2/R2 (Off, Resistance, Trigger, Automatic Trigger) | ✓ | ✓ | manual only; library 30 Hz output flush; BT writes slower and less steady; resets to Off on stop events |
 | Feel live preview + Stop all | ✓ | ✓ | input snapshot unchanged; Stop all clears output; triggers reset to Off |
 | Firmware / factory info | ✓ | ✓ | read after connect |
-| Audio transport | ✓ | ✗ | USB only; not used by this app |
+| Audio transport | ✓ | ✗ | USB only; not used by Phase 3.5; Phase 11 feasibility test pending |
 | Mic mute button | ✓ | ✓ | Press is reported; Windows host doesn't auto-mute |
 
 ## 11. Risks and unknowns

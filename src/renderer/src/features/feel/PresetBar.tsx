@@ -14,15 +14,17 @@ export const PresetBar = memo(function PresetBar({ output }: { output: FeelOutpu
   )
 
   const onLoad = (preset: FeelPreset): void => {
-    // Fills controls only; never sends, never touches the sent readout.
+    // Fills controls only; never sends/plays, never touches sent readouts.
     output.loadPreset(preset.left, preset.right)
+    if (preset.rumble) output.loadHaptics(preset.rumble)
   }
 
   const onSave = (): void => {
     const name = nextSessionPresetName()
     const left = { mode: output.modes.left, values: output.readValues('left') }
     const right = { mode: output.modes.right, values: output.readValues('right') }
-    setSessionPresets(addSessionPreset(name, left, right))
+    const rumble = output.readHaptics()
+    setSessionPresets(addSessionPreset(name, left, right, rumble))
   }
 
   return (
