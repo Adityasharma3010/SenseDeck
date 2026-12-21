@@ -303,6 +303,44 @@ gets built early.
     **1000×660** and **1200×780** (including Machine with 6 sliders).
   - Deliberately plain left/right rumble only; no audio-driven HD haptics
     (see Phase 11).
+- Phase 11 HD haptics — USB feasibility test passed on hardware (plain node
+  only; not yet in the app, no UI).
+  - Probe `scripts/hd-haptics-probe.cjs` (`npm run probe:haptics`, `--list`
+    for listing only) uses `naudiodon@2.3.6` (devDependency) native addon
+    directly, under plain Node; no renderer/IPC or `src/` changes.
+  - Verified over USB: endpoint **"Speakers (DualSense Wireless Controller)"**
+    (WDM-KS, id 31 here, 4ch, 48 kHz; DualSense USB VID `0x054C`, PID `0x0CE6`),
+    opened 4ch/48 kHz/S16_LE, 20% FS with 25 ms fades. Haptics are on
+    **channels 3 and 4** (0-based 2/3): channel 3 = left actuator, channel 4 =
+    right; channels 1–2 silent. Low 80 Hz, high 220 Hz, left-only and
+    right-only all felt as labelled. `controller.hid.releaseRumble()` before
+    opening; no rumble report during playback.
+  - Stop: native `quit('ABORT')` (`Pa_AbortStream`) drops queued audio; never
+    `quit('WAIT')` (drains) or `end()`. naudiodon's JS `ioStream.abort()` is
+    broken (passes 2 args to a native 1-arg method), so the probe loads
+    `build/Release/naudiodon.node` directly. Ctrl+C mid-tone aborts cleanly.
+  - **Unplug hang:** on physical removal WDM-KS's processing thread exits on
+    its render timeout and stops calling the callback; naudiodon's
+    `PaContext::quit()` then blocks forever in `Chunks::waitDone()` waiting for
+    `mCurChunk` to clear (only the next callback clears it), so
+    `quit('ABORT')` never resolves, `Pa_AbortStream`/`Pa_CloseStream` are
+    never reached, and the stuck libuv worker makes a normal `process.exit()`
+    hang. The probe treats an abort timeout as "device removed, abort
+    unconfirmed" (FAIL) when the controller HID is gone, plain "abort failed"
+    (FAIL) when it is still present, and force-exits (flush + SIGKILL).
+    Verified: unplug ends promptly with device-removed/abort-unconfirmed; a
+    fresh run after replug passes.
+  - **The app must not call naudiodon's `quit()` in the Electron main process
+    without handling that hang** (do not block main on it; assume a physical
+    unplug can leave it unresolved forever).
+  - **Fresh `npm install` needs VS Build Tools + Windows SDK**:
+    `naudiodon` (node-gyp rebuild) and `segfault-handler` (NAN) have no
+    prebuilds. The probe was built with `npm install --ignore-scripts` then
+    `npm rebuild naudiodon segfault-handler`. A clean install without the
+    tools will fail unless the scripts are skipped (e.g. `.npmrc`
+    `ignore-scripts=true`, not added).
+  - Untested: running naudiodon inside Electron (N-API addon; NAN
+    `segfault-handler` ABI-specific), Bluetooth audio (expected unavailable).
 
 **Untested**
 - Hover/focus/press and reduced-motion visuals are implemented but not
@@ -351,8 +389,9 @@ gets built early.
 
 **Next step**
 1. Phase 4 — Lights (lightbar colour picker and effects; see §8).
-2. Phase 11 — HD haptics (audio-driven), starting with the small USB
-   feasibility test; see §8. No UI until that passes.
+2. Phase 11 — HD haptics (audio-driven): USB feasibility test passed (see
+   Phase 11); regroup before any UI/main-process work, incl. Electron
+   runtime check. No UI until that is agreed.
 3. Hands-on eye check of remaining unverified items above (PDF layout, Scan BT
    output feel, fast-reconnect trigger reset, transport-switch tier drop) and
    prune the leftover Scan CSS / split `guidedStepLogic.ts` if desired.
@@ -855,7 +894,7 @@ Install only when the phase starts; state the reason each time.
 | 8 | matter-js | tilt maze |
 | 9 | electron-store | health history, presets |
 | 10 | electron-builder | Windows installer |
-| 11 | TBD after feasibility test (OS audio output API) | HD haptics audio streaming over USB; do not install until the test passes |
+| 11 | naudiodon 2.3.6 (devDependency, probe only; native build needs VS Build Tools) | HD haptics audio streaming over USB; feasibility test passed on plain Node, not yet in the app |
 
 Deliberately absent: react-router (five fixed bays, ~40-line nav model),
 icon library (hand-drawn inline SVG set), date/color/state libraries.
@@ -994,8 +1033,32 @@ only sets volume/routing/mute flags. As far as we know this is **USB only**
 (the DualSense registers as a USB Audio Class device only over USB; no audio
 transport over Bluetooth) and it is **unverified** on Windows/Electron.
 
-**First step — USB feasibility test, no UI:** a small script or main-process
-probe, run over USB, that:
+**Feasibility result — USB test passed (plain Node, no UI):** probe
+`scripts/hd-haptics-probe.cjs` (`npm run probe:haptics`; `--list` lists only).
+- Device: **"Speakers (DualSense Wireless Controller)"**, WDM-KS, **4ch,
+  48 kHz**, S16_LE (USB VID `0x054C`, PID `0x0CE6`).
+- Haptics on **channels 3 and 4** (0-based 2/3): channel 3 = left actuator,
+  channel 4 = right; channels 1–2 silent. 20% FS with 25 ms fades; low 80 Hz,
+  high 220 Hz, left-only and right-only all felt as labelled. `releaseRumble()`
+  before opening audio; no rumble command during playback.
+- Stop: native `quit('ABORT')` → `Pa_AbortStream` drops queued audio.
+  Ctrl+C mid-tone aborts cleanly.
+- **Unplug hang:** WDM-KS's processing thread exits on its render timeout, so
+  naudiodon's output queue is never drained and `PaContext::quit()` blocks
+  forever in `Chunks::waitDone()`; `quit('ABORT')` never resolves (no
+  `Pa_AbortStream`/`Pa_CloseStream`), and the stuck libuv worker makes
+  `process.exit()` hang. Probe reports "device removed, abort unconfirmed"
+  (FAIL) when the controller HID is gone, plain "abort failed" (FAIL) when it
+  is still present, and force-exits; a fresh run after replug passes.
+- **App rule:** the app must not call naudiodon's `quit()` in the Electron
+  main process without handling that hang (never block main on it).
+- Build: **fresh `npm install` needs VS Build Tools + Windows SDK** (naudiodon
+  node-gyp rebuild + segfault-handler NAN). Built with
+  `npm install --ignore-scripts` then `npm rebuild naudiodon segfault-handler`.
+- **Untested:** Electron runtime (N-API addon; NAN `segfault-handler` is
+  ABI-specific), Bluetooth (expected unavailable).
+
+**Original test sketch (for reference):**
 1. Enumerates Windows audio output devices and finds the DualSense (USB VID
    `0x054C`, PID `0x0CE6`; label "Wireless Controller").
 2. Opens it for raw PCM output and plays a short low-frequency tone, then a
@@ -1051,7 +1114,7 @@ probe, run over USB, that:
 | Adaptive triggers L2/R2 (Off, Resistance, Trigger, Automatic Trigger) | ✓ | ✓ | manual only; library 30 Hz output flush; BT writes slower and less steady; resets to Off on stop events |
 | Feel live preview + Stop all | ✓ | ✓ | input snapshot unchanged; Stop all clears output; triggers reset to Off |
 | Firmware / factory info | ✓ | ✓ | read after connect |
-| Audio transport | ✓ | ✗ | USB only; not used by Phase 3.5; Phase 11 feasibility test pending |
+| Audio transport | ✓ | ✗ | USB only; Phase 11 USB probe passed on plain Node (WDM-KS 4ch 48 kHz, haptics on ch 3/4); not yet used in the app; Bluetooth untested (expected unavailable) |
 | Mic mute button | ✓ | ✓ | Press is reported; Windows host doesn't auto-mute |
 
 ## 11. Risks and unknowns

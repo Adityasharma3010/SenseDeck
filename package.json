@@ -14,7 +14,8 @@
     "prebuild": "npm run prepare:assets",
     "build": "npm run typecheck && electron-vite build",
     "preview": "electron-vite preview",
-    "proof": "electron scripts/proof-gate.cjs"
+    "proof": "electron scripts/proof-gate.cjs",
+    "probe:haptics": "node scripts/hd-haptics-probe.cjs"
   },
   "dependencies": {
     "dualsense-ts": "6.16.1",
@@ -31,6 +32,7 @@
     "@vitejs/plugin-react": "5.2.0",
     "electron": "45.7.0",
     "electron-vite": "6.0.0",
+    "naudiodon": "2.3.6",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "7.3.8"
