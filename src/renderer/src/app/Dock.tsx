@@ -18,6 +18,14 @@ function DockIcon({ id }: { id: PageId }) {
           <circle cx="12" cy="12" r="2" />
         </svg>
       )
+    case 'feel':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 6h9a4 4 0 0 1 0 8H8" />
+          <path d="M5 14h5a4 4 0 0 1 0 8" />
+          <path d="M5 4v4M5 18v4" />
+        </svg>
+      )
     case 'forge':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true">

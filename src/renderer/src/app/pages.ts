@@ -1,4 +1,4 @@
-export type PageId = 'bay' | 'scan' | 'forge' | 'tools' | 'core'
+export type PageId = 'bay' | 'scan' | 'feel' | 'forge' | 'tools' | 'core'
 
 export interface PageDefinition {
   id: PageId
@@ -26,6 +26,15 @@ export const PAGES: PageDefinition[] = [
     phase: 'Phase 3',
     description:
       'Guided full test for stick drift, stick range, buttons, triggers, touchpad, motion, rumble and lights, with a Pass / Check / Skipped report.'
+  },
+  {
+    id: 'feel',
+    label: 'Feel',
+    bayLabel: 'Hangar / Feel',
+    title: 'Feel',
+    phase: 'Phase 3.5',
+    description:
+      'Adaptive trigger effects for L2 and R2, live trigger pull preview and session-only presets.'
   },
   {
     id: 'forge',

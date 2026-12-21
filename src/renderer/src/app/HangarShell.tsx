@@ -15,6 +15,7 @@ import { getPage, type PageId } from './pages'
 import { TopBar } from './TopBar'
 import { BayPage } from '../features/bay/BayPage'
 import { CorePage } from '../features/core/CorePage'
+import { FeelPage } from '../features/feel/FeelPage'
 import { ForgePage } from '../features/forge/ForgePage'
 import { ScanPage } from '../features/scan/ScanPage'
 import { ToolsPage } from '../features/tools/ToolsPage'
@@ -31,6 +32,8 @@ function PageContent({
       return <BayPage snapshot={snapshot} />
     case 'scan':
       return <ScanPage snapshot={snapshot} />
+    case 'feel':
+      return <FeelPage snapshot={snapshot} />
     case 'forge':
       return <ForgePage />
     case 'tools':

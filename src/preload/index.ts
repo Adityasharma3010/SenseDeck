@@ -22,6 +22,8 @@ const controller: ControllerApi = {
 
 const output: OutputApi = {
   rumble: (params) => ipcRenderer.invoke(OUTPUT_CHANNELS.rumble, params),
+  rumblePattern: (params) => ipcRenderer.invoke(OUTPUT_CHANNELS.rumblePattern, params),
+  rumbleStop: () => ipcRenderer.invoke(OUTPUT_CHANNELS.rumbleStop),
   lightbar: (params) => ipcRenderer.invoke(OUTPUT_CHANNELS.lightbar, params),
   triggerSet: (params) => ipcRenderer.invoke(OUTPUT_CHANNELS.triggerSet, params),
   triggerReset: (params) => ipcRenderer.invoke(OUTPUT_CHANNELS.triggerReset, params),

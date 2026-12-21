@@ -12,6 +12,10 @@ export function registerControllerIpc(service: ControllerService): void {
   ipcMain.handle(OUTPUT_CHANNELS.rumble, (_event, payload: unknown) =>
     output.handleRumble(payload)
   )
+  ipcMain.handle(OUTPUT_CHANNELS.rumblePattern, (_event, payload: unknown) =>
+    output.handleRumblePattern(payload)
+  )
+  ipcMain.handle(OUTPUT_CHANNELS.rumbleStop, () => output.handleRumbleStop())
   ipcMain.handle(OUTPUT_CHANNELS.lightbar, (_event, payload: unknown) =>
     output.handleLightbar(payload)
   )

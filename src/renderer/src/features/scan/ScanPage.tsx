@@ -6,6 +6,7 @@ import { ManualOutputControls } from './ManualOutputControls'
 import { MissionRail } from './MissionRail'
 import { SummarySheet } from './SummarySheet'
 import { useGuidedTest } from './useGuidedTest'
+import '../../styles/hangar-panels.css'
 import './scan.css'
 
 function transportLabel(transport: ControllerSnapshot['transport']): string {
@@ -73,7 +74,7 @@ export function ScanPage({ snapshot }: { snapshot: ControllerSnapshot }) {
   }, [test.fullScan?.done])
 
   return (
-    <div className="scan-page">
+    <div className="hangar-page scan-page">
       <header className="scan-head">
         <div className="scan-title">
           <p className="hud-label">Hangar / Scan</p>

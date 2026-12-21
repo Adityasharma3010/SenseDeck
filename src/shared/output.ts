@@ -28,6 +28,60 @@ export interface StopAllIntent {
   type: 'stopAll'
 }
 
+/* ---------- Rumble pulse patterns (Phase 3.5 Feel haptics) ---------- */
+
+export type RumblePatternId = 'triple-tap' | 'heartbeat'
+
+export interface RumblePatternStep {
+  left: number
+  right: number
+  durationMs: number
+  /** Zero-rumble gap after this pulse before the next one (ms). 0 on the last pulse. */
+  gapAfterMs: number
+}
+
+export interface RumblePatternSpec {
+  id: RumblePatternId
+  label: string
+  steps: readonly RumblePatternStep[]
+  /** Sum of all pulse durations and gaps; must be <= RUMBLE_MAX_MS. */
+  totalMs: number
+}
+
+/** Built-in pulse patterns. Timing lives here so the renderer only sends an id. */
+export const RUMBLE_PATTERNS: Record<RumblePatternId, RumblePatternSpec> = {
+  'triple-tap': {
+    id: 'triple-tap',
+    label: 'Triple tap',
+    steps: [
+      { left: 0.6, right: 0.6, durationMs: 120, gapAfterMs: 120 },
+      { left: 0.6, right: 0.6, durationMs: 120, gapAfterMs: 120 },
+      { left: 0.6, right: 0.6, durationMs: 120, gapAfterMs: 0 }
+    ],
+    totalMs: 600
+  },
+  heartbeat: {
+    id: 'heartbeat',
+    label: 'Heartbeat',
+    steps: [
+      { left: 0.8, right: 0.4, durationMs: 150, gapAfterMs: 100 },
+      { left: 0.6, right: 0.3, durationMs: 150, gapAfterMs: 350 },
+      { left: 0.8, right: 0.4, durationMs: 150, gapAfterMs: 100 },
+      { left: 0.6, right: 0.3, durationMs: 150, gapAfterMs: 0 }
+    ],
+    totalMs: 1150
+  }
+}
+
+export interface RumblePatternIntent {
+  type: 'rumblePattern'
+  patternId: RumblePatternId
+}
+
+export interface RumbleStopIntent {
+  type: 'rumbleStop'
+}
+
 /* ---------- Adaptive trigger effects (Phase 3.5 / Scan manual control) ---------- */
 
 export type TriggerSide = 'left' | 'right'
@@ -128,6 +182,8 @@ export type TriggerResetIntent = { type: 'triggerReset'; side: TriggerResetSide 
  */
 export type OutputIntent =
   | RumbleIntent
+  | RumblePatternIntent
+  | RumbleStopIntent
   | LightbarIntent
   | StopAllIntent
   | TriggerSetIntent
@@ -141,6 +197,8 @@ export type OutputFailureReason =
 
 export const OUTPUT_CHANNELS = {
   rumble: 'output:rumble',
+  rumblePattern: 'output:rumble-pattern',
+  rumbleStop: 'output:rumble-stop',
   lightbar: 'output:lightbar',
   triggerSet: 'output:trigger-set',
   triggerReset: 'output:trigger-reset',
@@ -154,10 +212,13 @@ export interface OutputResult {
 
 /** Params sent over each typed output channel (the channel carries the kind). */
 export type RumbleParams = Omit<RumbleIntent, 'type'>
+export type RumblePatternParams = Omit<RumblePatternIntent, 'type'>
 export type LightbarParams = Omit<LightbarIntent, 'type'>
 
 export interface OutputApi {
   rumble(params: RumbleParams): Promise<OutputResult>
+  rumblePattern(params: RumblePatternParams): Promise<OutputResult>
+  rumbleStop(): Promise<OutputResult>
   lightbar(params: LightbarParams): Promise<OutputResult>
   triggerSet(params: TriggerSetParams): Promise<OutputResult>
   triggerReset(params: TriggerResetParams): Promise<OutputResult>

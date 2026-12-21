@@ -132,6 +132,12 @@ export class ControllerService {
       this.motionCache = null
       this.refresh()
 
+      // A failed HID write is reported asynchronously; drop any rumble or
+      // pulse pattern so no later pattern step can be queued.
+      controller.hid.on('error', () => {
+        this.output.handleRumbleWriteError()
+      })
+
       // Every HID report proves the link is alive. Timestamp it here and use
       // recency (not the handle) to decide whether the controller still is.
       // Ignore the library's synthetic reset state (it calls onData with the

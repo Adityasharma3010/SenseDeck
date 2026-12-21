@@ -328,7 +328,7 @@ gets built early.
    - First step: add the Feel trigger-controls panel with L2/R2 mode + per-mode
      fields, per-trigger Reset, and Stop all, calling the existing preload
      `triggerSet` / `triggerReset` / `stopAll` channels. Proposed files: new
-     `src/renderer/src/features/feel/FeelPanel.tsx` (and `feel.css`), plus
+     `src/renderer/src/features/feel/FeelPage.tsx` (and `feel.css`), plus
      `src/renderer/src/app/pages.ts` / `HangarShell.tsx` for panel/page
      placement (decide whether to place it in Forge or Scan at phase start); no output-service
      logic changes.

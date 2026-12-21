@@ -4,12 +4,15 @@ import {
   LIGHTBAR_MAX_MS,
   RGB_RANGE,
   RUMBLE_MAX_MS,
+  RUMBLE_PATTERNS,
   TRIGGER_FREQUENCY_RANGE,
   TRIGGER_PERIOD_RANGE,
   TRIGGER_UNIT_RANGE,
   type LightbarParams,
   type OutputResult,
   type RumbleParams,
+  type RumblePatternId,
+  type RumblePatternSpec,
   type TriggerEffectMode,
   type TriggerEffectParams,
   type TriggerResetParams,
@@ -22,6 +25,7 @@ import {
 const DEFAULT_LIGHTBAR = { r: 0, g: 0, b: 255 } as const
 
 const RUMBLE_KEYS = ['left', 'right', 'durationMs'] as const
+const RUMBLE_PATTERN_KEYS = ['patternId'] as const
 const LIGHTBAR_KEYS = ['r', 'g', 'b', 'durationMs'] as const
 const TRIGGER_RESET_KEYS = ['side'] as const
 
@@ -47,6 +51,12 @@ const TRIGGER_FOOT_STEP = 1 / 7
 interface TriggerState {
   left: TriggerSetParams | null
   right: TriggerSetParams | null
+}
+
+interface PatternState {
+  spec: RumblePatternSpec
+  index: number
+  token: number
 }
 
 export interface OutputLink {
@@ -90,6 +100,17 @@ function parseRumble(payload: unknown): RumbleParams | null {
     right: clamp(right, INTENSITY_RANGE.min, INTENSITY_RANGE.max),
     durationMs
   }
+}
+
+function parseRumblePattern(payload: unknown): RumblePatternSpec | null {
+  if (!isRecord(payload) || !hasExactKeys(payload, RUMBLE_PATTERN_KEYS)) return null
+  const id = payload.patternId
+  if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(RUMBLE_PATTERNS, id)) {
+    return null
+  }
+  const spec = RUMBLE_PATTERNS[id as RumblePatternId]
+  if (spec.totalMs > RUMBLE_MAX_MS || spec.steps.length === 0) return null
+  return spec
 }
 
 function parseLightbar(payload: unknown): LightbarParams | null {
@@ -307,6 +328,9 @@ export class ControllerOutputService {
   private triggerState: TriggerState = { left: null, right: null }
   private rumbleTimer: ReturnType<typeof setTimeout> | null = null
   private lightbarTimer: ReturnType<typeof setTimeout> | null = null
+  private pattern: PatternState | null = null
+  private patternTimer: ReturnType<typeof setTimeout> | null = null
+  private patternToken = 0
 
   constructor(private readonly link: OutputLink) {}
 
@@ -317,7 +341,9 @@ export class ControllerOutputService {
     const controller = this.liveController()
     if (!controller) return { ok: false, reason: 'not-connected' }
 
-    this.clearRumbleTimer()
+    // Only one rumble runs at a time: a new Play cancels any active pattern
+    // (and a new pattern cancels a plain rumble, see handleRumblePattern).
+    this.cancelRumble()
     try {
       controller.left.rumble(params.left)
       controller.right.rumble(params.right)
@@ -334,6 +360,47 @@ export class ControllerOutputService {
       this.stopRumble()
     }, params.durationMs)
     return { ok: true }
+  }
+
+  /**
+   * Starts a built-in pulse pattern by id. Timing comes from RUMBLE_PATTERNS
+   * in shared/output.ts, never from the renderer. One timer chain in main
+   * plays the steps; any stop path cancels the token so no later step fires.
+   */
+  handleRumblePattern(payload: unknown): OutputResult {
+    const spec = parseRumblePattern(payload)
+    if (!spec) return { ok: false, reason: 'invalid-intent' }
+
+    const controller = this.liveController()
+    if (!controller) return { ok: false, reason: 'not-connected' }
+
+    this.cancelRumble()
+    return this.beginPattern(controller, spec)
+  }
+
+  /** Stops rumble only (plain rumble or pattern); triggers and lightbar untouched. */
+  handleRumbleStop(): OutputResult {
+    this.cancelRumble()
+    this.rumbleState = null
+    const controller = this.link.getController()
+    if (!controller) return { ok: true }
+
+    let ok = true
+    ok = this.tryCall('rumble zero', () => controller.left.rumble(0)) && ok
+    ok = this.tryCall('rumble zero', () => controller.right.rumble(0)) && ok
+    ok = this.tryCall('releaseRumble', () => controller.hid.releaseRumble()) && ok
+    return ok ? { ok: true } : { ok: false, reason: 'error' }
+  }
+
+  /**
+   * The library reports a failed HID write asynchronously (hid.on('error')).
+   * Drop any rumble/pattern so no later pattern step can be queued.
+   */
+  handleRumbleWriteError(): void {
+    this.cancelRumble()
+    this.rumbleState = null
+    const controller = this.link.getController()
+    if (controller) this.zeroAndReleaseRumble(controller)
   }
 
   handleLightbar(payload: unknown): OutputResult {
@@ -415,7 +482,7 @@ export class ControllerOutputService {
    * auto-restore can only re-push Off.
    */
   stopAll(): OutputResult {
-    this.clearRumbleTimer()
+    this.cancelRumble()
     this.clearLightbarTimer()
     this.rumbleState = null
     this.lightbarState = null
@@ -446,10 +513,83 @@ export class ControllerOutputService {
   }
 
   private stopRumble(): void {
-    this.clearRumbleTimer()
+    this.cancelRumble()
     this.rumbleState = null
     const controller = this.link.getController()
     if (controller) this.zeroAndReleaseRumble(controller)
+  }
+
+  private beginPattern(controller: Dualsense, spec: RumblePatternSpec): OutputResult {
+    const token = ++this.patternToken
+    this.pattern = { spec, index: 0, token }
+    return this.playPatternStep(controller, token)
+  }
+
+  private playPatternStep(controller: Dualsense, token: number): OutputResult {
+    const state = this.pattern
+    if (!state || state.token !== token) return { ok: true }
+    const step = state.spec.steps[state.index]
+    if (!step) {
+      this.stopRumble()
+      return { ok: true }
+    }
+
+    try {
+      controller.left.rumble(step.left)
+      controller.right.rumble(step.right)
+    } catch (error) {
+      console.error('[output] rumble pattern failed', error)
+      this.cancelRumble()
+      this.rumbleState = null
+      this.zeroAndReleaseRumble(controller)
+      return { ok: false, reason: 'error' }
+    }
+
+    this.rumbleState = { left: step.left, right: step.right, durationMs: step.durationMs }
+    this.patternTimer = setTimeout(() => {
+      this.patternTimer = null
+      this.afterPatternPulse(controller, token)
+    }, step.durationMs)
+    return { ok: true }
+  }
+
+  /**
+   * Between pulses the motors are zeroed but the controller is NOT taken out
+   * of rumble mode (no releaseRumble): the library keeps sending the zero
+   * report while the motors spin down, and the next pulse is just a new
+   * intensity on the next 30 Hz tick with no extra rumble-select report.
+   */
+  private afterPatternPulse(controller: Dualsense, token: number): void {
+    const state = this.pattern
+    if (!state || state.token !== token) return
+    const step = state.spec.steps[state.index]
+    const nextIndex = state.index + 1
+    if (!step || step.gapAfterMs <= 0 || nextIndex >= state.spec.steps.length) {
+      this.stopRumble()
+      return
+    }
+
+    const zeroed =
+      this.tryCall('rumble zero', () => controller.left.rumble(0)) &&
+      this.tryCall('rumble zero', () => controller.right.rumble(0))
+    if (!zeroed) {
+      this.cancelRumble()
+      this.rumbleState = null
+      return
+    }
+
+    this.patternTimer = setTimeout(() => {
+      this.patternTimer = null
+      const current = this.pattern
+      if (!current || current.token !== token) return
+      if (!this.link.isLinkLive()) {
+        this.cancelRumble()
+        this.rumbleState = null
+        return
+      }
+      this.pattern = { ...current, index: nextIndex }
+      this.playPatternStep(controller, token)
+    }, step.gapAfterMs)
   }
 
   private stopLightbar(): void {
@@ -484,6 +624,21 @@ export class ControllerOutputService {
       clearTimeout(this.rumbleTimer)
       this.rumbleTimer = null
     }
+  }
+
+  /** Cancels any plain rumble timer and any pattern (timer + pending steps). */
+  private cancelRumble(): void {
+    this.clearRumbleTimer()
+    this.clearPattern()
+  }
+
+  private clearPattern(): void {
+    if (this.patternTimer !== null) {
+      clearTimeout(this.patternTimer)
+      this.patternTimer = null
+    }
+    this.pattern = null
+    this.patternToken += 1
   }
 
   private clearLightbarTimer(): void {
